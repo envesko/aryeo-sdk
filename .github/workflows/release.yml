@@ -19,7 +19,7 @@ on:
 jobs:
   verify:
     name: Everything must pass first
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -47,7 +47,7 @@ jobs:
   npm:
     name: Publish to npm
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     permissions:
       contents: read
       id-token: write
@@ -91,7 +91,7 @@ jobs:
   packagist:
     name: Packagist
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
       - uses: actions/checkout@v7
       - name: Confirm the archive carries only the PHP package
