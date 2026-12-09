@@ -47,7 +47,7 @@ jobs:
   npm:
     name: Publish to npm
     needs: verify
-    runs-on: blacksmith-2vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
