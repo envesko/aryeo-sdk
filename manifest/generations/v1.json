@@ -792,6 +792,116 @@
         "measurement": "3"
       }
     },
+    "orderItems.create": {
+      "path": "/order-items",
+      "method": "POST",
+      "summary": "Add a catalogue variant or custom line item to an existing order.",
+      "availability": {
+        "state": "available",
+        "note": "Verified by direct REST and local MCP calls with read-back on a synthetic development order."
+      },
+      "mutates": true,
+      "confirmation": {
+        "kind": "echoIdentifier",
+        "field": "order_id",
+        "matchBody": true,
+        "warns": "Adds a charge to the selected order."
+      },
+      "body": {
+        "order_id": {
+          "type": "uuid",
+          "required": true
+        },
+        "product_variant_id": {
+          "type": "uuid",
+          "note": "The catalogue variant ID. On edit this applies to product items."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "unit_price_amount": {
+          "type": "integer",
+          "min": 0,
+          "note": "Price per unit in integer cents."
+        },
+        "quantity": {
+          "type": "integer",
+          "min": 1
+        },
+        "duration": {
+          "type": "integer",
+          "min": 0,
+          "max": 1440,
+          "nullable": true,
+          "note": "Service minutes per unit for a custom item."
+        },
+        "appointment_id": {
+          "type": "uuid"
+        },
+        "assigned_company_team_member_id": {
+          "type": "uuid"
+        }
+      },
+      "bodyAlternatives": [
+        [
+          "product_variant_id"
+        ],
+        [
+          "title",
+          "subtitle",
+          "description",
+          "unit_price_amount"
+        ]
+      ],
+      "quirks": [
+        "For a custom item, supply title, subtitle, description and unit_price_amount. For a catalogue item, supply product_variant_id."
+      ],
+      "evidence": {
+        "file": "2026-12-10-order-items.json",
+        "date": "2026-12-10",
+        "source": "development",
+        "measurement": "201 and a matching item on the parent order"
+      },
+      "exercisedHere": true
+    },
+    "orderItems.delete": {
+      "path": "/order-items/{orderItemId}",
+      "method": "DELETE",
+      "summary": "Remove the selected line item from its order.",
+      "availability": {
+        "state": "available",
+        "note": "Verified by direct REST and local MCP calls with read-back on a synthetic development order."
+      },
+      "mutates": true,
+      "destructive": true,
+      "confirmation": {
+        "kind": "echoIdentifier",
+        "field": "orderItemId",
+        "warns": "Removes this line item and changes the order total."
+      },
+      "pathParams": {
+        "orderItemId": {
+          "type": "uuid",
+          "required": true
+        }
+      },
+      "evidence": {
+        "file": "2026-12-10-order-items.json",
+        "date": "2026-12-10",
+        "source": "development",
+        "measurement": "204, then item GET 404 and the original parent item IDs restored"
+      },
+      "exercisedHere": true
+    },
     "orderItems.get": {
       "path": "/order-items/{orderItemId}",
       "method": "GET",
@@ -828,6 +938,82 @@
         "date": "2026-08-29",
         "measurement": "product.id present, product_variant.duration 30"
       }
+    },
+    "orderItems.update": {
+      "path": "/order-items/{orderItemId}",
+      "method": "PUT",
+      "summary": "Edit the selected order line item in place. Send only the fields to change.",
+      "availability": {
+        "state": "available",
+        "note": "Verified by direct REST and local MCP calls with read-back on a synthetic development order."
+      },
+      "mutates": true,
+      "destructive": true,
+      "confirmation": {
+        "kind": "echoIdentifier",
+        "field": "orderItemId",
+        "warns": "Changes this line item and can change the order total."
+      },
+      "pathParams": {
+        "orderItemId": {
+          "type": "uuid",
+          "required": true
+        }
+      },
+      "body": {
+        "product_variant_id": {
+          "type": "uuid",
+          "note": "The catalogue variant ID. On edit this applies to product items."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "unit_price_amount": {
+          "type": "integer",
+          "min": 0,
+          "note": "Price per unit in integer cents."
+        },
+        "quantity": {
+          "type": "integer",
+          "min": 1
+        },
+        "duration": {
+          "type": "integer",
+          "min": 0,
+          "max": 1440,
+          "nullable": true,
+          "note": "Service minutes per unit for a custom item."
+        },
+        "appointment_id": {
+          "type": "uuid",
+          "nullable": true,
+          "note": "Omit to keep the current appointment. Pass null to unassign it."
+        },
+        "assigned_company_team_member_id": {
+          "type": "uuid",
+          "nullable": true
+        }
+      },
+      "requireBody": true,
+      "quirks": [
+        "Setting subtitle and description both to empty strings returned HTTP 422 on a custom item in development."
+      ],
+      "evidence": {
+        "file": "2026-12-10-order-items.json",
+        "date": "2026-12-10",
+        "source": "development",
+        "measurement": "200 and the same item ID at the revised quantity and price"
+      },
+      "exercisedHere": true
     },
     "orders.create": {
       "path": "/orders",

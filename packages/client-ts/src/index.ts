@@ -13,6 +13,7 @@ export {
   AryeoError,
   AryeoHttpError,
   AryeoPayrollWriteOutcomeError,
+  AryeoOrderItemWriteOutcomeError,
   AryeoDeletedUpstreamError,
   AryeoUnavailableOperationError,
   AryeoConfirmationError,

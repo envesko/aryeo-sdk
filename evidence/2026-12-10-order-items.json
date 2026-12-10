@@ -1,0 +1,107 @@
+{
+  "probedAt": "2026-12-10",
+  "generation": "v1",
+  "account": {
+    "kind": "development",
+    "fixture": "A disposable custom item on an existing synthetic order."
+  },
+  "documentation": "https://docs.aryeo.com/api/aryeo/order-items",
+  "baselineItemCount": 2,
+  "create": {
+    "http": 201,
+    "bodyFields": [
+      "order_id",
+      "title",
+      "subtitle",
+      "description",
+      "unit_price_amount",
+      "quantity",
+      "duration"
+    ],
+    "readBack": {
+      "resource": "CUSTOM",
+      "parentContainsItem": true,
+      "quantity": 2,
+      "unitPriceCents": 3,
+      "grossCents": 6,
+      "durationMinutes": 2
+    }
+  },
+  "update": {
+    "http": 200,
+    "body": {
+      "quantity": 3,
+      "unit_price_amount": 5
+    },
+    "readBack": {
+      "sameItemId": true,
+      "parentQuantity": 3,
+      "parentUnitPriceCents": 5,
+      "grossCents": 15,
+      "originalTitlePreserved": true,
+      "durationMinutes": 2
+    }
+  },
+  "delete": {
+    "http": 204,
+    "emptyBody": true,
+    "itemGetHttp": 404,
+    "parentItemCount": 2,
+    "originalItemIdsRestored": true
+  },
+  "coverage": "The custom item path was exercised live. The variant fields and optional relationship fields follow the documented request schemas.",
+  "existingOrderFulfillment": {
+    "fixture": "Empty development order created with notifications disabled and no customer, listing or items.",
+    "baseline": {
+      "fulfillment_status": "UNFULFILLED",
+      "fulfilled_at": null,
+      "listing": null
+    },
+    "resourceAllow": [
+      "GET",
+      "HEAD",
+      "PUT"
+    ],
+    "requestedStatus": "FULFILLED",
+    "statusOnlyPutHttp": 422,
+    "putWithOriginalCreateFieldsHttp": 422,
+    "requiredByPut": [
+      "customer_sso_id",
+      "set_customer_as_listing_customer"
+    ],
+    "readBack": {
+      "http": 200,
+      "fulfillment_status": "UNFULFILLED",
+      "fulfilled_at": null,
+      "listing": null
+    },
+    "deliveryInvoked": false
+  },
+  "localMcpWorker": {
+    "upstream": "Verified development company",
+    "entryPoint": "Authenticated HEM Worker tools/call using the vendored TypeScript client.",
+    "create": {
+      "http": 201,
+      "quantity": 2,
+      "unitPriceCents": 4,
+      "grossCents": 8
+    },
+    "update": {
+      "http": 200,
+      "sameItemId": true,
+      "quantity": 3,
+      "unitPriceCents": 7,
+      "grossCents": 21,
+      "independentItemAndOrderReadBack": true
+    },
+    "clearSubtitleAndDescriptionTogether": {
+      "http": 422,
+      "readBack": "Both original values remained."
+    },
+    "delete": {
+      "http": 204,
+      "itemGetHttp": 404,
+      "originalItemIdsRestored": true
+    }
+  }
+}

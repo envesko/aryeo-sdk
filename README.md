@@ -61,6 +61,20 @@ Read the [deployment guide](packages/mcp-worker/README.md) before creating resou
 
 Aryeo is a media management platform, so orders and listings are the centre of it. Those two get the deepest treatment: every filter, every relationship, every sub-resource. Everything else hangs off them. See [docs/coverage.md](docs/coverage.md).
 
+### Order line items
+
+| Action | TypeScript | PHP | MCP |
+| --- | --- | --- | --- |
+| Add | `orderItems.create` | `orderItems()->create()` | `order_items_create` |
+| Edit | `orderItems.update` | `orderItems()->update()` | `order_items_update` |
+| Remove | `orderItems.delete` | `orderItems()->delete()` | `order_items_delete` |
+
+For creation, confirm the parent `order_id`. Supply either `product_variant_id` or the custom item's title, subtitle, description and unit price in cents. For edits and deletion, confirm the `orderItemId` from the order's items. A partial edit keeps omitted fields. Read the order with `include: ["items"]` to verify the result. [Development verification](evidence/2026-12-10-order-items.json)
+
+### Existing order fulfillment
+
+In development, `PUT /orders/{orderId}` rejected a request to set an existing order to `FULFILLED` with HTTP 422. The route required customer assignment fields. The order still read `UNFULFILLED` with a null `fulfilled_at`. The test used an empty order with notifications disabled and never called delivery. A status-only operation has yet to be verified. [Development verification](evidence/2026-12-10-order-items.json)
+
 ### Contractor payroll
 
 The SDK can list, create, update and delete contractor pay-run items. Updates and deletes require the item ID in both `payRunItemId` and `confirm`. These routes were tested on one outstanding item in a dev account with Contractor Payroll enabled. Before enablement, the same credential received HTTP 403 on both list and create.

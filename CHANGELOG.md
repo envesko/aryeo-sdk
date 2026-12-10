@@ -8,6 +8,8 @@ The three version axes are described in [docs/versioning.md](docs/versioning.md)
 
 ### Added
 
+- Order line-item creation, partial updates and deletion in the TypeScript client, PHP client and MCP tools. Each write checks the target ID. Prices use integer cents.
+
 - TypeScript, PHP and MCP operations to update an outstanding contractor pay-run item in place with `PUT` or remove it with `DELETE`. Both calls take the target item ID as confirmation.
 
 - The capability manifest: 36 operations across orders, listings, appointments, scheduling, the customer directory, the catalogue, tags, tasks and payroll, with 44 filters recorded as honoured, ignored or rejected.

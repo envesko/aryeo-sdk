@@ -82,8 +82,12 @@ final class Core
         }
 
         $payrollItemWrite = \in_array($operationId, ['payroll.items.update', 'payroll.items.delete'], true);
+        $orderItemWrite = str_starts_with($operationId, 'orderItems.') && ($descriptor['mutates'] ?? false);
         if ($payrollItemWrite) {
             self::validatePayrollItemWrite($operationId, $params);
+        }
+        if ($orderItemWrite) {
+            self::validateOrderItemWrite($operationId, $descriptor, $params);
         }
 
         [$path, $used] = $this->buildPath($descriptor['path'], $params);
@@ -95,7 +99,7 @@ final class Core
         if ('GET' !== $descriptor['method'] && isset($descriptor['body'])) {
             $body = [];
             foreach ($descriptor['body'] as $key) {
-                if (isset($rest[$key])) {
+                if (isset($rest[$key]) || ($orderItemWrite && array_key_exists($key, $rest))) {
                     $body[$key] = $rest[$key];
                 }
             }
@@ -108,7 +112,7 @@ final class Core
                 $query,
                 $body,
                 [] !== $used && 'GET' === $descriptor['method'],
-                $payrollItemWrite ? $params['payRunItemId'] : null,
+                $payrollItemWrite || $orderItemWrite ? $params['confirm'] : null,
             );
 
             return new Result($data, ['serverSideFiltered' => true]);
@@ -133,6 +137,56 @@ final class Core
     {
         return \is_string($value)
             && 1 === preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $value);
+    }
+
+    private static function validateOrderItemWrite(string $operationId, array $descriptor, array $params): void
+    {
+        $target = $descriptor['confirmField'];
+        if (!self::isUuid($params[$target] ?? null)) {
+            throw new \InvalidArgumentException($target.' must be one UUID string.');
+        }
+        if ($params['confirm'] !== $params[$target]) {
+            throw new ConfirmationRequiredException($operationId, $target);
+        }
+        $rules = $descriptor['bodyRules'] ?? [];
+        $unknown = array_diff_key($params, $rules, [$target => true, 'confirm' => true]);
+        if ([] !== $unknown) {
+            throw new \InvalidArgumentException('Unsupported order item field: '.array_key_first($unknown));
+        }
+        $body = array_intersect_key($params, $rules);
+        if ([] === $body && ($descriptor['requireBody'] ?? false)) {
+            throw new \InvalidArgumentException('Supply at least one order item field to update.');
+        }
+        foreach ($rules as $field => $rule) {
+            if (!array_key_exists($field, $body)) {
+                if ($rule['required'] ?? false) {
+                    throw new \InvalidArgumentException($field.' is required.');
+                }
+                continue;
+            }
+            $value = $body[$field];
+            if (null === $value && ($rule['nullable'] ?? false)) {
+                continue;
+            }
+            $valid = match ($rule['type']) {
+                'uuid' => self::isUuid($value),
+                'integer', 'money' => \is_int($value) && $value >= $rule['min'] && $value <= ($rule['max'] ?? PHP_INT_MAX),
+                'string' => \is_string($value) && mb_strlen($value, 'UTF-8') <= ($rule['maxLength'] ?? PHP_INT_MAX),
+                default => false,
+            };
+            if (!$valid) {
+                throw new \InvalidArgumentException('Invalid order item field: '.$field);
+            }
+        }
+        if (isset($descriptor['bodyAlternatives'])) {
+            $supplied = array_filter($body, static fn ($v) => null !== $v && (!\is_string($v) || '' !== trim($v)));
+            foreach ($descriptor['bodyAlternatives'] as $alternative) {
+                if ([] === array_diff($alternative, array_keys($supplied))) {
+                    return;
+                }
+            }
+            throw new \InvalidArgumentException('Supply a product variant or a custom title, subtitle, description and unit price.');
+        }
     }
 
     /** @param array<string, mixed> $params */
@@ -351,14 +405,14 @@ final class Core
         array $query,
         ?array $body,
         bool $expectExisting,
-        ?string $payrollItemId = null,
+        ?string $confirmedTarget = null,
     ): array {
         $url = $this->baseUrl.$path.([] !== $query ? '?'.http_build_query($query) : '');
         $payload = null !== $body ? json_encode($body, \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR) : null;
 
-        if (null !== $payrollItemId) {
-            $response = $this->sendPayrollWrite($method, $url, $payload, $path);
-            return self::confirmedPayrollResult($response, $path, $payrollItemId, $body['amount'] ?? null);
+        if (null !== $confirmedTarget) {
+            $response = $this->sendItemWrite($method, $url, $payload, $path);
+            return self::confirmedItemResult($response, $method, $path, $confirmedTarget, $body);
         }
 
         $lastException = null;
@@ -392,7 +446,7 @@ final class Core
         throw $lastException ?? new AryeoException('Request failed with no response.');
     }
 
-    private function sendPayrollWrite(string $method, string $url, ?string $payload, string $path): array
+    private function sendItemWrite(string $method, string $url, ?string $payload, string $path): array
     {
         try {
             return $this->send($method, $url, $payload);
@@ -400,29 +454,43 @@ final class Core
             if ($error->outcomeUnknown) {
                 throw $error;
             }
-            throw HttpException::forPayrollFailure($error->status, $path, $error->body, $error->fields);
+            throw HttpException::forItemWriteFailure($error->status, $path, $error->body, $error->fields);
         } catch (CurlTransportException $error) {
-            throw HttpException::forPayrollFailure($error->status, $path);
+            throw HttpException::forItemWriteFailure($error->status, $path);
         } catch (\Exception) {
-            throw HttpException::forPayrollFailure(0, $path);
+            throw HttpException::forItemWriteFailure(0, $path);
         }
     }
 
     /** @param array{status:int, body:string} $response */
-    private static function confirmedPayrollResult(array $response, string $path, string $itemId, ?int $expectedAmount): array
+    private static function confirmedItemResult(array $response, string $method, string $path, string $targetId, ?array $sent): array
     {
         ['status' => $status, 'body' => $body] = $response;
-        if (null === $expectedAmount && 204 === $status && '' === $body) {
+        if ('DELETE' === $method && 204 === $status && '' === $body) {
             return [];
         }
-        if (null !== $expectedAmount && 200 === $status) {
+        if (('PUT' === $method && 200 === $status) || ('POST' === $method && 201 === $status)) {
             $decoded = json_decode($body, true);
-            if ('success' === ($decoded['status'] ?? null) && $itemId === ($decoded['data']['id'] ?? null)
-                && $expectedAmount === ($decoded['data']['amount'] ?? null)) {
+            $id = $decoded['data']['id'] ?? null;
+            $validId = 'POST' === $method ? self::isUuid($id) : $targetId === $id;
+            if ($validId && 'success' === ($decoded['status'] ?? null)) {
+                foreach (['amount', 'quantity', 'unit_price_amount'] as $field) {
+                    if (isset($sent[$field]) && $sent[$field] !== ($decoded['data'][$field] ?? null)) {
+                        throw HttpException::forItemWriteFailure($status, $path, $body);
+                    }
+                }
+                if (str_starts_with($path, '/order-items')) {
+                    foreach (['title', 'subtitle', 'description', 'duration'] as $field) {
+                        if (array_key_exists($field, $sent) && array_key_exists($field, $decoded['data'])
+                            && $sent[$field] !== $decoded['data'][$field]) {
+                            throw HttpException::forItemWriteFailure($status, $path, $body);
+                        }
+                    }
+                }
                 return $decoded;
             }
         }
-        throw HttpException::forPayrollFailure($status, $path, $body, self::fieldErrors($body));
+        throw HttpException::forItemWriteFailure($status, $path, $body, self::fieldErrors($body));
     }
 
     /**

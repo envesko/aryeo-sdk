@@ -227,11 +227,12 @@ The token a client receives lasts 30 days and is stored as a hash. Rotating the 
 
 ## Writes
 
-These tools change data in Aryeo. Each requires a confirmation value. For payroll item updates and deletions, the worker checks that `confirm` exactly matches `payRunItemId`. The other tools accept a nonempty acknowledgement.
+These tools change data in Aryeo. Each requires a confirmation value. For order items, echo the parent `order_id` when creating and the selected `orderItemId` when editing or deleting. For payroll item updates and deletions, the worker checks that `confirm` exactly matches `payRunItemId`. The other tools accept a nonempty acknowledgement.
 
 ```
 appointments_cancel   appointments_create   appointments_reschedule
 orders_deliver        orders_tags_add       orders_tags_remove
+order_items_create    order_items_update    order_items_delete
 customers_create      payroll_items_create
 payroll_items_update  payroll_items_delete
 ```

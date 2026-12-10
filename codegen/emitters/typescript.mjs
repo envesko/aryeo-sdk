@@ -128,7 +128,7 @@ function emitTypes(manifest) {
       fields.push(`  ${pname}${p.required ? "" : "?"}: ${p.enum ? union(p.enum) : TS_TYPE[p.type] ?? "string"};`);
     }
     for (const [bname, b] of Object.entries(op.body ?? {})) {
-      fields.push(`  ${bname}${b.required ? "" : "?"}: ${b.enum ? union(b.enum) : TS_TYPE[b.type] ?? "string"};`);
+      fields.push(`  ${bname}${b.required ? "" : "?"}: ${b.enum ? union(b.enum) : TS_TYPE[b.type] ?? "string"}${b.nullable ? " | null" : ""};`);
     }
     if (op.includes && op.includes.length > 0) fields.push(`  include?: ${T}Include[];`);
     if (op.sorts && op.sorts.length > 0) fields.push(`  sort?: ${T}Sort;`);
@@ -142,6 +142,14 @@ function emitTypes(manifest) {
       );
     }
 
+    const choices = op.bodyAlternatives ?? (op.requireBody ? Object.keys(op.body).map((key) => [key]) : []);
+    if (choices.length > 0) {
+      const alternatives = choices.map((keys) =>
+        "{ " + keys.map((key) => `${key}: ${TS_TYPE[op.body[key].type]}${op.body[key].nullable ? " | null" : ""}`).join("; ") + " }",
+      );
+      out.push(`${docFor(op, id)}export type ${T}Params = {\n${fields.join("\n")}\n} & (\n  ${alternatives.join(" |\n  ")}\n);\n`);
+      continue;
+    }
     out.push(`${docFor(op, id)}export interface ${T}Params {\n${fields.join("\n")}\n}\n`);
   }
 
@@ -170,6 +178,12 @@ function emitOperations(manifest) {
           method: op.method,
           availability: op.availability?.state,
           ...(op.mutates ? { mutates: true, confirmField: op.confirmation?.field } : {}),
+          ...(op.confirmation?.matchBody ? { confirmInBody: true } : {}),
+          ...(op.requireBody || op.bodyAlternatives ? {
+            writeFields: Object.fromEntries(Object.entries(op.body).map(([name, { type, required, nullable, min, max, maxLength }]) =>
+              [name, { type, required, nullable, min, max, maxLength }])),
+            ...(op.bodyAlternatives ? { bodyAlternatives: op.bodyAlternatives } : {}),
+          } : {}),
           ...(op.exercisedHere === false ? { exercisedHere: false } : {}),
           ...(op.paginated ? { paginated: true } : {}),
           ...(op.perPageMax ? { perPageMax: op.perPageMax } : {}),
@@ -203,6 +217,9 @@ export interface OperationDescriptor {
   availability: "available" | "unauthorised" | "absent" | "unverified";
   mutates?: boolean;
   confirmField?: string;
+  confirmInBody?: boolean;
+  writeFields?: Record<string, { type: string; required?: boolean; nullable?: boolean; min?: number; max?: number; maxLength?: number }>;
+  bodyAlternatives?: readonly (readonly string[])[];
   /** False when the upstream evidence came from outside this SDK. */
   exercisedHere?: boolean;
   paginated?: boolean;

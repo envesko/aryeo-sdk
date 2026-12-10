@@ -58,6 +58,10 @@ function callableFilters(op) {
   );
 }
 
+function isOrderItemWrite(id, op) {
+  return id.startsWith("orderItems.") && op.mutates;
+}
+
 function phpValue(value) {
   if (value === null || value === undefined) return "null";
   if (typeof value === "boolean") return value ? "true" : "false";
@@ -95,6 +99,20 @@ function emitOperations(manifest) {
       ...(Object.keys(filters).length > 0 ? { filters } : {}),
       ...(op.params ? { params: Object.keys(op.params) } : {}),
       ...(op.body ? { body: Object.keys(op.body) } : {}),
+      ...(isOrderItemWrite(id, op) && op.body ? {
+        bodyRules: Object.fromEntries(Object.entries(op.body).map(([field, spec]) => [
+          field, {
+            type: spec.type,
+            ...(spec.required ? { required: true } : {}),
+            ...(spec.nullable ? { nullable: true } : {}),
+            ...(spec.min !== undefined ? { min: spec.min } : {}),
+            ...(spec.max !== undefined ? { max: spec.max } : {}),
+            ...(spec.maxLength !== undefined ? { maxLength: spec.maxLength } : {}),
+          },
+        ])),
+        ...(op.bodyAlternatives ? { bodyAlternatives: op.bodyAlternatives } : {}),
+        ...(op.requireBody ? { requireBody: true } : {}),
+      } : {}),
       ...(op.includes ? { includes: op.includes } : {}),
       ...(op.sorts ? { sorts: op.sorts } : {}),
     };
@@ -133,6 +151,11 @@ function methodDocblock(op, validateAmountInCore) {
   const doc = op.summary ? [op.summary] : [];
   doc.push(...(op.quirks ?? []));
   if (validateAmountInCore) doc.push("@param int $amount Amount in integer cents.");
+  for (const [name, spec] of Object.entries(op.body ?? {})) {
+    if (spec.min !== undefined && phpType(spec) === "int") {
+      doc.push(`@param int${spec.nullable ? "|null" : ""} $${name}`);
+    }
+  }
   for (const [name, filter] of Object.entries(op.filters ?? {})) {
     if (filter.state === "ignored" && filter.strategy !== "client-side") {
       doc.push(
@@ -173,6 +196,7 @@ function emitResources(manifest) {
       // A weak PHP caller can truncate a fractional payout before an int-typed
       // method runs. Let Core check the original value for this operation.
       const validateAmountInCore = id === "payroll.items.update";
+      const orderItemWrite = isOrderItemWrite(id, op);
       const args = [];
       for (const [pname, p] of Object.entries(op.pathParams ?? {})) {
         args.push({ name: pname, type: phpType(p), required: true });
@@ -184,8 +208,9 @@ function emitResources(manifest) {
         args.push({ name: pname, type: phpType(p), required: Boolean(p.required) });
       }
       for (const [bname, b] of Object.entries(op.body ?? {})) {
-        const type = validateAmountInCore && bname === "amount" ? "mixed" : phpType(b);
-        args.push({ name: bname, type, required: Boolean(b.required) });
+        const guardInteger = phpType(b) === "int" && (orderItemWrite || (validateAmountInCore && bname === "amount"));
+        const type = guardInteger ? "mixed" : phpType(b);
+        args.push({ name: bname, type, required: Boolean(b.required), omitDefault: orderItemWrite, nullable: b.nullable });
       }
       if (op.includes && op.includes.length > 0) args.push({ name: "include", type: "array", required: false });
       if (op.sorts && op.sorts.length > 0) args.push({ name: "sort", type: "string", required: false });
@@ -199,10 +224,16 @@ function emitResources(manifest) {
       args.sort((a, b) => Number(b.required) - Number(a.required));
 
       const signature = args
-        .map((a) => (a.required ? `${a.type} $${a.name}` : `?${a.type} $${a.name} = null`))
+        .map((a) => {
+          if (a.required) return `${a.type} $${a.name}`;
+          if (!a.omitDefault) return `?${a.type} $${a.name} = null`;
+          const type = a.type === "mixed" ? "mixed" : `${a.type}|Omitted${a.nullable ? "|null" : ""}`;
+          return `${type} $${a.name} = Omitted::Value`;
+        })
         .join(", ");
 
       const pairs = args.map((a) => `'${a.name}' => $${a.name}`).join(",\n            ");
+      const absent = args.some((a) => a.omitDefault && !a.required) ? "Omitted::Value" : "null";
 
       const docblock = methodDocblock(op, validateAmountInCore);
 
@@ -211,7 +242,7 @@ function emitResources(manifest) {
           `    {\n` +
           `        return $this->core->call(${phpValue(id)}, array_filter([\n` +
           `            ${pairs},\n` +
-          `        ], static fn ($value) => $value !== null));\n` +
+          `        ], static fn ($value) => $value !== ${absent}));\n` +
           `    }`,
       );
     }
@@ -221,7 +252,7 @@ function emitResources(manifest) {
       `${HEADER}
 namespace Envesko\\Aryeo\\Generated;
 
-use Envesko\\Aryeo\\Core;
+use Envesko\\Aryeo\\Core;${operations.some(({ id, op }) => isOrderItemWrite(id, op) && op.body) ? "\nuse Envesko\\Aryeo\\Omitted;" : ""}
 
 final class ${className}
 {

@@ -82,8 +82,9 @@ function checkOperation(generation, id, op) {
     if (state === "available") {
       const fromProduction = op.evidence?.source === "production";
       const flagged = op.exercisedHere === false;
-      if (!fromProduction && !flagged) {
-        fail(where, "callable and mutating, but records neither production provenance nor exercisedHere");
+      const exercisedInDev = op.evidence?.source === "development" && op.exercisedHere === true;
+      if (!fromProduction && !flagged && !exercisedInDev) {
+        fail(where, "callable write needs evidence from production usage or a development check");
       }
       if (flagged && !op.availability.note) {
         warn(where, "callable but never fired from here, with no note saying so");
@@ -118,6 +119,15 @@ function checkOperation(generation, id, op) {
     }
   }
 
+  if (op.confirmation?.matchBody && !op.body?.[op.confirmation.field]?.required) {
+    fail(where, "body confirmation must match a required request field");
+  }
+  for (const keys of op.bodyAlternatives ?? []) {
+    if (!keys.length || keys.some((key) => !Object.hasOwn(op.body ?? {}, key))) {
+      fail(where, "body alternatives must name writable fields");
+    }
+  }
+  if (op.requireBody && !Object.keys(op.body ?? {}).length) fail(where, "required body has no writable fields");
   if (op.evidence) checkEvidenceRef(where, op.evidence);
 
   if (op.includes && op.includesUnvalidated) {

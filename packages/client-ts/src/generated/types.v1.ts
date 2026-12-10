@@ -278,6 +278,38 @@ export interface OrderFormsListParams {
   perPage?: number;
 }
 
+/**
+ * Add a catalogue variant or custom line item to an existing order.
+ *
+ * For a custom item, supply title, subtitle, description and unit_price_amount. For a catalogue item, supply product_variant_id.
+ */
+export type OrderItemsCreateParams = {
+  order_id: string;
+  product_variant_id?: string;
+  title?: string;
+  subtitle?: string;
+  description?: string;
+  unit_price_amount?: number;
+  quantity?: number;
+  duration?: number | null;
+  appointment_id?: string;
+  assigned_company_team_member_id?: string;
+  /** Echo the target's order_id to confirm. Adds a charge to the selected order. */
+  confirm: string;
+} & (
+  { product_variant_id: string } |
+  { title: string; subtitle: string; description: string; unit_price_amount: number }
+);
+
+/**
+ * Remove the selected line item from its order.
+ */
+export interface OrderItemsDeleteParams {
+  orderItemId: string;
+  /** Echo the target's orderItemId to confirm. Removes this line item and changes the order total. */
+  confirm: string;
+}
+
 export type OrderItemsGetInclude = "product" | "product_variant" | "order" | "order.company" | "appointment" | "taxes" | "discount_amounts" | "discount_amounts.discount" | "discount_amounts.discount.coupon" | "tasks" | "tasks.company_team_member" | "tasks.company_team_member.user";
 
 /**
@@ -291,6 +323,36 @@ export interface OrderItemsGetParams {
   orderItemId: string;
   include?: OrderItemsGetInclude[];
 }
+
+/**
+ * Edit the selected order line item in place. Send only the fields to change.
+ *
+ * Setting subtitle and description both to empty strings returned HTTP 422 on a custom item in development.
+ */
+export type OrderItemsUpdateParams = {
+  orderItemId: string;
+  product_variant_id?: string;
+  title?: string;
+  subtitle?: string;
+  description?: string;
+  unit_price_amount?: number;
+  quantity?: number;
+  duration?: number | null;
+  appointment_id?: string | null;
+  assigned_company_team_member_id?: string | null;
+  /** Echo the target's orderItemId to confirm. Changes this line item and can change the order total. */
+  confirm: string;
+} & (
+  { product_variant_id: string } |
+  { title: string } |
+  { subtitle: string } |
+  { description: string } |
+  { unit_price_amount: number } |
+  { quantity: number } |
+  { duration: number | null } |
+  { appointment_id: string | null } |
+  { assigned_company_team_member_id: string | null }
+);
 
 /**
  * Publishes the listing and emails the agent.
