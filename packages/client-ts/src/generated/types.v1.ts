@@ -390,6 +390,15 @@ export interface PayrollItemsCreateParams {
   confirm: string;
 }
 
+/**
+ * Remove an outstanding contractor pay-run item. Aryeo returns HTTP 204 with an empty body.
+ */
+export interface PayrollItemsDeleteParams {
+  payRunItemId: string;
+  /** Echo the target's payRunItemId to confirm. Removes this payout from the contractor's payroll. */
+  confirm: string;
+}
+
 export type PayrollItemsListInclude = "company_team_member" | "company_team_member.user" | "companyTeamMember" | "companyTeamMember.user" | "created_by_company_team_member" | "created_by_company_team_member.user" | "createdByCompanyTeamMember" | "createdByCompanyTeamMember.user" | "order" | "order.address" | "order.customer" | "owner" | "pay_run";
 
 export type PayrollItemsListSort = "created_at" | "-created_at";
@@ -424,6 +433,20 @@ export interface PayrollItemsListParams {
   sort?: PayrollItemsListSort;
   page?: number;
   perPage?: number;
+}
+
+/**
+ * Update an outstanding contractor pay-run item in place. To change its amount, copy the title, submitted date, order ID and team member ID from the existing item.
+ */
+export interface PayrollItemsUpdateParams {
+  payRunItemId: string;
+  title: string;
+  amount: number;
+  submitted_date: string;
+  order_id: string;
+  company_team_member_id: string;
+  /** Echo the target's payRunItemId to confirm. Changes the payout recorded for this contractor and order. */
+  confirm: string;
 }
 
 /**

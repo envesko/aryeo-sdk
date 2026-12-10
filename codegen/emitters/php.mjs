@@ -155,6 +155,9 @@ function emitResources(manifest) {
           : parts.slice(1, -1).join("") + studly(parts[parts.length - 1]);
       const methodName = method.charAt(0).toLowerCase() + method.slice(1);
 
+      // A weak PHP caller can truncate a fractional payout before an int-typed
+      // method runs. Let Core check the original value for this operation.
+      const validateAmountInCore = id === "payroll.items.update";
       const args = [];
       for (const [pname, p] of Object.entries(op.pathParams ?? {})) {
         args.push({ name: pname, type: phpType(p), required: true });
@@ -166,7 +169,8 @@ function emitResources(manifest) {
         args.push({ name: pname, type: phpType(p), required: Boolean(p.required) });
       }
       for (const [bname, b] of Object.entries(op.body ?? {})) {
-        args.push({ name: bname, type: phpType(b), required: Boolean(b.required) });
+        const type = validateAmountInCore && bname === "amount" ? "mixed" : phpType(b);
+        args.push({ name: bname, type, required: Boolean(b.required) });
       }
       if (op.includes && op.includes.length > 0) args.push({ name: "include", type: "array", required: false });
       if (op.sorts && op.sorts.length > 0) args.push({ name: "sort", type: "string", required: false });
@@ -188,6 +192,7 @@ function emitResources(manifest) {
       const doc = [];
       if (op.summary) doc.push(op.summary);
       for (const quirk of op.quirks ?? []) doc.push(quirk);
+      if (validateAmountInCore) doc.push("@param int $amount Amount in integer cents.");
       for (const [fname, f] of Object.entries(op.filters ?? {})) {
         if (f.state === "ignored" && f.strategy !== "client-side") {
           doc.push(

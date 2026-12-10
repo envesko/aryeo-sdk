@@ -81,6 +81,11 @@ final class Core
             throw new ConfirmationRequiredException($operationId, $descriptor['confirmField'] ?? 'identifier');
         }
 
+        $payrollItemWrite = \in_array($operationId, ['payroll.items.update', 'payroll.items.delete'], true);
+        if ($payrollItemWrite) {
+            self::validatePayrollItemWrite($operationId, $params);
+        }
+
         [$path, $used] = $this->buildPath($descriptor['path'], $params);
         $rest = array_diff_key($params, array_flip($used));
 
@@ -103,6 +108,7 @@ final class Core
                 $query,
                 $body,
                 [] !== $used && 'GET' === $descriptor['method'],
+                !$payrollItemWrite,
             );
 
             return new Result($data, ['serverSideFiltered' => true]);
@@ -118,8 +124,43 @@ final class Core
             return;
         }
         $itemId = $params['item_ids'] ?? null;
-        if (!\is_string($itemId) || 1 !== preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $itemId)) {
+        if (!self::isUuid($itemId)) {
             throw new \InvalidArgumentException('item_ids must be one UUID string');
+        }
+    }
+
+    private static function isUuid(mixed $value): bool
+    {
+        return \is_string($value)
+            && 1 === preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $value);
+    }
+
+    /** @param array<string, mixed> $params */
+    private static function validatePayrollItemWrite(string $operationId, array $params): void
+    {
+        $itemId = $params['payRunItemId'] ?? null;
+        if (!self::isUuid($itemId)) {
+            throw new \InvalidArgumentException('payRunItemId must be one UUID string.');
+        }
+        if ($params['confirm'] !== $itemId) {
+            throw new ConfirmationRequiredException($operationId, 'payRunItemId');
+        }
+        if ('payroll.items.delete' === $operationId) {
+            return;
+        }
+        foreach (['order_id', 'company_team_member_id'] as $field) {
+            if (!self::isUuid($params[$field] ?? null)) {
+                throw new \InvalidArgumentException($field.' must be one UUID string.');
+            }
+        }
+        if (!\is_string($params['title'] ?? null) || '' === trim($params['title'])) {
+            throw new \InvalidArgumentException('title must be a nonempty string.');
+        }
+        if (!\is_int($params['amount'] ?? null)) {
+            throw new \InvalidArgumentException('amount must be an integer in cents.');
+        }
+        if (!\is_string($params['submitted_date'] ?? null) || 1 !== preg_match('/^\d{4}-\d{2}-\d{2}$/D', $params['submitted_date'])) {
+            throw new \InvalidArgumentException('submitted_date must use YYYY-MM-DD.');
         }
     }
 
@@ -310,13 +351,15 @@ final class Core
         array $query,
         ?array $body,
         bool $expectExisting,
+        bool $allowRetry = true,
     ): array {
         $url = $this->baseUrl.$path.([] !== $query ? '?'.http_build_query($query) : '');
         $payload = null !== $body ? json_encode($body, \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR) : null;
 
         $lastException = null;
 
-        for ($attempt = 1; $attempt <= $this->maxAttempts; ++$attempt) {
+        $maxAttempts = $allowRetry ? $this->maxAttempts : 1;
+        for ($attempt = 1; $attempt <= $maxAttempts; ++$attempt) {
             $headers = [
                 'Authorization' => 'Bearer '.$this->apiKey,
                 'Accept' => 'application/json',
@@ -343,7 +386,7 @@ final class Core
 
             $exception = new HttpException($status, $responseBody, $path, self::fieldErrors($responseBody));
 
-            if (!$exception->isRetryable() || $attempt === $this->maxAttempts) {
+            if (!$exception->isRetryable() || $attempt === $maxAttempts) {
                 throw $exception;
             }
 

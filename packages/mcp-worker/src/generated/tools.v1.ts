@@ -7,10 +7,11 @@ export interface ToolDefinition {
   description: string;
   inputSchema: Record<string, unknown>;
   mutates?: boolean;
+  annotations?: { readOnlyHint: boolean; destructiveHint: boolean };
 }
 
 /**
- * 40 tools, one per callable operation. Adding an operation to the
+ * 42 tools, one per callable operation. Adding an operation to the
  * manifest adds a tool here; there is no hand-maintained list to fall behind.
  */
 export const TOOLS: ToolDefinition[] = [
@@ -1041,6 +1042,33 @@ export const TOOLS: ToolDefinition[] = [
     "mutates": true
   },
   {
+    "name": "payroll_items_delete",
+    "operationId": "payroll.items.delete",
+    "description": "Remove an outstanding contractor pay-run item. Aryeo returns HTTP 204 with an empty body. WRITE. Removes this payout from the contractor's payroll. Review the target details before acting. Set confirm to the exact payRunItemId supplied for this request. The REST request was verified in a development account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "payRunItemId": {
+          "type": "string",
+          "description": "An Aryeo UUID."
+        },
+        "confirm": {
+          "type": "string",
+          "description": "Echo the target's payRunItemId to confirm this write."
+        }
+      },
+      "required": [
+        "payRunItemId",
+        "confirm"
+      ]
+    },
+    "mutates": true,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
     "name": "payroll_items_list",
     "operationId": "payroll.items.list",
     "description": "Pay run items. Amounts are in minor units. Filters applied by the API: orderIds, companyTeamMemberIds, submittedDateGte, submittedDateLte. Do not look for orderId: the API accepts it and returns everything. Use orderIds. Do not look for companyTeamMemberId: the API accepts it and returns everything. Use companyTeamMemberIds. Do not look for userIds: the API accepts it and returns everything. Do not look for createdAtGte: the API accepts it and returns everything. Use submittedDateGte. Do not look for search: the API accepts it and returns everything. Do not look for status: the API accepts it and returns everything. Valid include values: company_team_member, company_team_member.user, companyTeamMember, companyTeamMember.user, created_by_company_team_member, created_by_company_team_member.user, createdByCompanyTeamMember, createdByCompanyTeamMember.user, order, order.address, order.customer, owner, pay_run. Sort by: created_at, -created_at. Page size is capped at 100 by the API. The default record carries no order or team member. Ask for the includes. pay_run is an accepted include but came back empty on every account checked. With Contractor Payroll enabled in a dev account, PUT /payroll/pay-run-items/{id} returned 200 with the same ID when the original title, submitted_date, order_id and company_team_member_id were sent with the new amount in cents. DELETE returned 204 with an empty body. An amount-only PATCH returned 401. Verified on one outstanding item via the order-filtered list (2026-12-10-payroll.json).",
@@ -1105,6 +1133,57 @@ export const TOOLS: ToolDefinition[] = [
           "maximum": 100
         }
       }
+    }
+  },
+  {
+    "name": "payroll_items_update",
+    "operationId": "payroll.items.update",
+    "description": "Update an outstanding contractor pay-run item in place. To change its amount, copy the title, submitted date, order ID and team member ID from the existing item. WRITE. Changes the payout recorded for this contractor and order. Review the target details before acting. Set confirm to the exact payRunItemId supplied for this request. The REST request was verified in a development account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "payRunItemId": {
+          "type": "string",
+          "description": "An Aryeo UUID."
+        },
+        "title": {
+          "type": "string"
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Integer cents."
+        },
+        "submitted_date": {
+          "type": "string",
+          "description": "YYYY-MM-DD."
+        },
+        "order_id": {
+          "type": "string",
+          "description": "An Aryeo UUID."
+        },
+        "company_team_member_id": {
+          "type": "string",
+          "description": "An Aryeo UUID."
+        },
+        "confirm": {
+          "type": "string",
+          "description": "Echo the target's payRunItemId to confirm this write."
+        }
+      },
+      "required": [
+        "payRunItemId",
+        "title",
+        "amount",
+        "submitted_date",
+        "order_id",
+        "company_team_member_id",
+        "confirm"
+      ]
+    },
+    "mutates": true,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
     }
   },
   {

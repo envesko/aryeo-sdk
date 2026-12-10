@@ -63,7 +63,12 @@ Aryeo is a media management platform, so orders and listings are the centre of i
 
 ### Contractor payroll
 
-The SDK exposes payroll item list and create operations. For updates and deletions, use the Aryeo REST routes below. They were tested on one outstanding item in a dev account with Contractor Payroll enabled. Before enablement, the same credential received HTTP 403 on both list and create.
+The SDK can list, create, update and delete contractor pay-run items. Updates and deletes require the item ID in both `payRunItemId` and `confirm`. These routes were tested on one outstanding item in a dev account with Contractor Payroll enabled. Before enablement, the same credential received HTTP 403 on both list and create.
+
+| Operation | TypeScript | PHP | MCP tool |
+| --- | --- | --- | --- |
+| Update an existing payout | `aryeo.payroll.items.update(...)` | `$aryeo->payroll()->itemsUpdate(...)` | `payroll_items_update` |
+| Remove an existing payout | `aryeo.payroll.items.delete(...)` | `$aryeo->payroll()->itemsDelete(...)` | `payroll_items_delete` |
 
 | Method on `/v1/payroll/pay-run-items/{id}` | Tested request | Response and order read-back |
 | --- | --- | --- |

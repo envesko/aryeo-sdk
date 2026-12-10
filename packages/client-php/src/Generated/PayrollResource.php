@@ -34,6 +34,17 @@ final class PayrollResource
     }
 
     /**
+     * Remove an outstanding contractor pay-run item. Aryeo returns HTTP 204 with an empty body.
+     */
+    public function itemsDelete(string $payRunItemId, string $confirm): \Envesko\Aryeo\Result
+    {
+        return $this->core->call('payroll.items.delete', array_filter([
+            'payRunItemId' => $payRunItemId,
+            'confirm' => $confirm,
+        ], static fn ($value) => $value !== null));
+    }
+
+    /**
      * Pay run items. Amounts are in minor units.
      *
      * The default record carries no order or team member. Ask for the includes.
@@ -63,6 +74,24 @@ final class PayrollResource
             'sort' => $sort,
             'page' => $page,
             'perPage' => $perPage,
+        ], static fn ($value) => $value !== null));
+    }
+
+    /**
+     * Update an outstanding contractor pay-run item in place. To change its amount, copy the title, submitted date, order ID and team member ID from the existing item.
+     *
+     * @param int $amount Amount in integer cents.
+     */
+    public function itemsUpdate(string $payRunItemId, string $title, mixed $amount, string $submitted_date, string $order_id, string $company_team_member_id, string $confirm): \Envesko\Aryeo\Result
+    {
+        return $this->core->call('payroll.items.update', array_filter([
+            'payRunItemId' => $payRunItemId,
+            'title' => $title,
+            'amount' => $amount,
+            'submitted_date' => $submitted_date,
+            'order_id' => $order_id,
+            'company_team_member_id' => $company_team_member_id,
+            'confirm' => $confirm,
         ], static fn ($value) => $value !== null));
     }
 }

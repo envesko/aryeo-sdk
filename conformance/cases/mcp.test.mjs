@@ -95,6 +95,24 @@ describe("writes are unmistakable", () => {
       assert.equal(Boolean(tool.mutates), mutates, `${tool.name} disagrees with the manifest`);
     }
   });
+
+  it("exposes confirmed payroll updates and deletions with their verified inputs", () => {
+    const update = byName.get("payroll_items_update");
+    const remove = byName.get("payroll_items_delete");
+    for (const tool of [update, remove]) {
+      assert.ok(tool);
+      assert.equal(tool.mutates, true);
+      assert.deepEqual(tool.annotations, { readOnlyHint: false, destructiveHint: true });
+      assert.match(tool.description, /exact payRunItemId/);
+      assert.match(tool.description, /development account/);
+    }
+    assert.deepEqual(new Set(update.inputSchema.required), new Set([
+      "payRunItemId", "confirm", "amount", "title", "submitted_date", "order_id", "company_team_member_id",
+    ]));
+    assert.equal(update.inputSchema.properties.amount.type, "integer");
+    assert.deepEqual(new Set(remove.inputSchema.required), new Set(["payRunItemId", "confirm"]));
+    assert.deepEqual(new Set(Object.keys(remove.inputSchema.properties)), new Set(remove.inputSchema.required));
+  });
 });
 
 describe("client-side filtering is disclosed to the agent", () => {

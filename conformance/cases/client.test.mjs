@@ -36,7 +36,7 @@ function stub(responses) {
       body: init.body ? JSON.parse(String(init.body)) : undefined,
     });
     const spec = responses[Math.min(i++, responses.length - 1)] ?? {};
-    return new Response(JSON.stringify(spec.body ?? { data: [] }), {
+    return new Response(spec.status === 204 ? null : JSON.stringify(spec.body ?? { data: [] }), {
       status: spec.status ?? 200,
       headers: { "Content-Type": "application/json", ...(spec.headers ?? {}) },
     });
@@ -250,6 +250,67 @@ describe("mutating calls need confirmation", () => {
       },
     );
     assert.equal(calls.length, 0);
+  });
+});
+
+describe("outstanding payroll items", () => {
+  const payRunItemId = "00000000-0000-4000-8000-000000000001";
+  const target = { payRunItemId, confirm: payRunItemId };
+  const body = {
+    title: "Fixture payout",
+    submitted_date: "2026-12-10",
+    order_id: "00000000-0000-4000-8000-000000000002",
+    company_team_member_id: "00000000-0000-4000-8000-000000000003",
+    amount: 3,
+  };
+
+  it("PUTs the five fields on the existing item and sends a bodyless DELETE", async () => {
+    const updated = { status: "success", data: { id: payRunItemId, amount: 3 } };
+    const { aryeo, calls } = client([{ body: updated }, { status: 204 }]);
+
+    const update = await aryeo.payroll.items.update({ ...target, ...body });
+    const removal = await aryeo.payroll.items.delete(target);
+
+    assert.deepEqual(update.data, updated);
+    assert.deepEqual(removal.data, {});
+    assert.equal(calls.length, 2);
+    for (const { url } of calls) {
+      assert.equal(url.pathname, `/v1/payroll/pay-run-items/${payRunItemId}`);
+      assert.equal(url.search, "");
+    }
+    assert.equal(calls[0].method, "PUT");
+    assert.deepEqual(calls[0].body, body);
+    assert.equal(calls[1].method, "DELETE");
+    assert.equal(calls[1].body, undefined);
+  });
+
+  it("requires exact confirmation of the item being changed", async () => {
+    const { aryeo, calls } = client([]);
+    for (const operation of [aryeo.payroll.items.update, aryeo.payroll.items.delete]) {
+      for (const confirm of [undefined, "", body.order_id]) {
+        await assert.rejects(() => operation({ ...body, payRunItemId, confirm }), AryeoConfirmationError);
+      }
+      await assert.rejects(() => operation({ ...body, payRunItemId: "..", confirm: ".." }), /UUID/);
+    }
+    assert.equal(calls.length, 0);
+  });
+
+  it("rejects partial PUTs, invalid references and fractional cents before sending", async () => {
+    const { aryeo, calls } = client([]);
+    for (const invalid of [
+      { title: " " }, { submitted_date: "12/10/2026" }, { order_id: undefined },
+      { company_team_member_id: "unknown" }, { amount: 0.03 }, { amount: null },
+    ]) {
+      await assert.rejects(() => aryeo.payroll.items.update({ ...target, ...body, ...invalid }), AryeoError);
+    }
+    assert.equal(calls.length, 0);
+  });
+
+  it("surfaces a failed PUT or DELETE after one attempt", async () => {
+    const { aryeo, calls } = client([{ status: 503 }]);
+    await assert.rejects(() => aryeo.payroll.items.update({ ...target, ...body }), AryeoHttpError);
+    await assert.rejects(() => aryeo.payroll.items.delete(target), AryeoHttpError);
+    assert.deepEqual(calls.map((call) => call.method), ["PUT", "DELETE"]);
   });
 });
 

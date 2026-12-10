@@ -203,7 +203,7 @@ export interface OperationDescriptor {
   availability: "available" | "unauthorised" | "absent" | "unverified";
   mutates?: boolean;
   confirmField?: string;
-  /** False when the contract comes from production usage rather than a request fired here. */
+  /** False when the upstream evidence came from outside this SDK. */
   exercisedHere?: boolean;
   paginated?: boolean;
   perPageMax?: number;
