@@ -60,6 +60,8 @@ await aryeo.payroll.items.update({
 
 To remove a payout, call `aryeo.payroll.items.delete({ payRunItemId: item.id, confirm: item.id })`. Aryeo returns an empty HTTP 204 response. Read back the order's payroll list to verify the change.
 
+A successful update confirms the requested item ID and amount. A timeout, server error, or missing acknowledgement can leave the write outcome unknown. The client raises `AryeoPayrollWriteOutcomeError` with `retryable: false`. Check the item ID in the order's payroll list before retrying.
+
 ## Errors
 
 `AryeoHttpError`, `AryeoDeletedUpstreamError`, `AryeoUnavailableOperationError`, `AryeoConfirmationError`, `AryeoIgnoredFilterError`. All extend `AryeoError`.

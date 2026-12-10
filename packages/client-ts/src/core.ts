@@ -124,6 +124,7 @@ export class AryeoCore {
         method: descriptor.method,
         path,
         query,
+        ...(descriptor.confirmField === "payRunItemId" ? { payRunItemId: params["payRunItemId"] as string } : {}),
         ...(body ? { body } : {}),
       });
       return {

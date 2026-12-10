@@ -80,6 +80,8 @@ To verify a write, call `GET /v1/payroll/pay-run-items` with `filter[order_ids][
 
 The SDK sends an absolute amount without a version precondition. When several writers can edit the same item, coordinate those edits and read the current fields before calculating a new payout. The dev test did not establish how Aryeo handles concurrent updates.
 
+If the SDK reports an unknown outcome, Aryeo may already have applied the write. List the order's payroll again before retrying. For an update, compare the amount on the original item ID. For a deletion, check the complete list for that ID.
+
 ## Repository
 
 This is a monorepo. The clients are generated from `manifest/`, which is the only place a fact about the API is written down. `packages/` is output and is regenerated on every build.

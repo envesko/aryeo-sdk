@@ -306,11 +306,66 @@ describe("outstanding payroll items", () => {
     assert.equal(calls.length, 0);
   });
 
-  it("surfaces a failed PUT or DELETE after one attempt", async () => {
-    const { aryeo, calls } = client([{ status: 503 }]);
-    await assert.rejects(() => aryeo.payroll.items.update({ ...target, ...body }), AryeoHttpError);
-    await assert.rejects(() => aryeo.payroll.items.delete(target), AryeoHttpError);
-    assert.deepEqual(calls.map((call) => call.method), ["PUT", "DELETE"]);
+  it("reports uncertain payroll writes after one attempt and tells the caller how to reconcile", async () => {
+    for (const [reply, status] of [
+      [() => Response.json({}, { status: 503 }), 503],
+      [() => Response.json({}, { status: 408 }), 408],
+      [() => { throw new TypeError("fetch failed"); }, undefined],
+      [() => new Response("{"), 200],
+      [() => new Response(""), 200],
+      [() => Response.json(false), 200],
+      [() => new Response(new ReadableStream({ start() {} })), 200],
+    ]) {
+      const methods = [];
+      const { aryeo } = client([], { timeoutMs: 40, fetch: async (_, init) => {
+        methods.push(init.method);
+        return reply();
+      } });
+      for (const invoke of [
+        () => aryeo.payroll.items.update({ ...target, ...body }),
+        () => aryeo.payroll.items.delete(target),
+      ]) {
+        await assert.rejects(invoke, error => {
+          assert.ok(error instanceof AryeoError);
+          assert.equal(error.name, "AryeoPayrollWriteOutcomeError");
+          assert.equal(error.status, status);
+          assert.equal(error.retryable, false);
+          assert.match(error.message, /may have applied/);
+          assert.ok(error.message.includes(payRunItemId));
+          assert.match(error.message, /before retrying/);
+          return true;
+        });
+      }
+      assert.deepEqual(methods, ["PUT", "DELETE"]);
+    }
+  });
+
+  it("preserves a definitive payroll validation rejection and its field errors", async () => {
+    const fields = { amount: ["Invalid amount."] };
+    const { aryeo } = client([{ status: 422, body: { data: fields } }]);
+    await assert.rejects(() => aryeo.payroll.items.update({ ...target, ...body }), error => {
+      assert.ok(error instanceof AryeoHttpError);
+      assert.equal(error.status, 422);
+      assert.deepEqual(error.fields, fields);
+      return true;
+    });
+  });
+
+  it("requires an acknowledgement of the specific payroll write", async () => {
+    const uncertain = { name: "AryeoPayrollWriteOutcomeError", status: 200, retryable: false };
+    for (const reply of [
+      {}, { status: "error", data: { id: payRunItemId, amount: 3 } },
+      { status: "success", data: { id: body.order_id, amount: 3 } },
+      { status: "success", data: { id: payRunItemId, amount: 1 } },
+      { status: "success", data: { id: payRunItemId, amount: "3" } },
+    ]) {
+      const { aryeo, calls } = client([{ body: reply }]);
+      await assert.rejects(() => aryeo.payroll.items.update({ ...target, ...body }), uncertain);
+      assert.equal(calls.length, 1);
+    }
+    const { aryeo, calls } = client([{ body: { status: "success", data: { id: payRunItemId, amount: 3 } } }]);
+    await assert.rejects(() => aryeo.payroll.items.delete(target), uncertain);
+    assert.equal(calls.length, 1);
   });
 });
 

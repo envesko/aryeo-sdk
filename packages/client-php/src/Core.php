@@ -108,7 +108,7 @@ final class Core
                 $query,
                 $body,
                 [] !== $used && 'GET' === $descriptor['method'],
-                !$payrollItemWrite,
+                $payrollItemWrite ? $params['payRunItemId'] : null,
             );
 
             return new Result($data, ['serverSideFiltered' => true]);
@@ -351,24 +351,19 @@ final class Core
         array $query,
         ?array $body,
         bool $expectExisting,
-        bool $allowRetry = true,
+        ?string $payrollItemId = null,
     ): array {
         $url = $this->baseUrl.$path.([] !== $query ? '?'.http_build_query($query) : '');
         $payload = null !== $body ? json_encode($body, \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR) : null;
 
+        if (null !== $payrollItemId) {
+            $response = $this->sendPayrollWrite($method, $url, $payload, $path);
+            return self::confirmedPayrollResult($response, $path, $payrollItemId, $body['amount'] ?? null);
+        }
+
         $lastException = null;
-
-        $maxAttempts = $allowRetry ? $this->maxAttempts : 1;
-        for ($attempt = 1; $attempt <= $maxAttempts; ++$attempt) {
-            $headers = [
-                'Authorization' => 'Bearer '.$this->apiKey,
-                'Accept' => 'application/json',
-            ];
-            if (null !== $payload) {
-                $headers['Content-Type'] = 'application/json';
-            }
-
-            $result = $this->send($method, $url, $headers, $payload);
+        for ($attempt = 1; $attempt <= $this->maxAttempts; ++$attempt) {
+            $result = $this->send($method, $url, $payload);
             $status = $result['status'];
             $responseBody = $result['body'];
 
@@ -386,7 +381,7 @@ final class Core
 
             $exception = new HttpException($status, $responseBody, $path, self::fieldErrors($responseBody));
 
-            if (!$exception->isRetryable() || $attempt === $maxAttempts) {
+            if (!$exception->isRetryable() || $attempt === $this->maxAttempts) {
                 throw $exception;
             }
 
@@ -397,13 +392,48 @@ final class Core
         throw $lastException ?? new AryeoException('Request failed with no response.');
     }
 
+    private function sendPayrollWrite(string $method, string $url, ?string $payload, string $path): array
+    {
+        try {
+            return $this->send($method, $url, $payload);
+        } catch (HttpException $error) {
+            if ($error->outcomeUnknown) {
+                throw $error;
+            }
+            throw HttpException::forPayrollFailure($error->status, $path, $error->body, $error->fields);
+        } catch (CurlTransportException $error) {
+            throw HttpException::forPayrollFailure($error->status, $path);
+        } catch (\Exception) {
+            throw HttpException::forPayrollFailure(0, $path);
+        }
+    }
+
+    /** @param array{status:int, body:string} $response */
+    private static function confirmedPayrollResult(array $response, string $path, string $itemId, ?int $expectedAmount): array
+    {
+        ['status' => $status, 'body' => $body] = $response;
+        if (null === $expectedAmount && 204 === $status && '' === $body) {
+            return [];
+        }
+        if (null !== $expectedAmount && 200 === $status) {
+            $decoded = json_decode($body, true);
+            if ('success' === ($decoded['status'] ?? null) && $itemId === ($decoded['data']['id'] ?? null)
+                && $expectedAmount === ($decoded['data']['amount'] ?? null)) {
+                return $decoded;
+            }
+        }
+        throw HttpException::forPayrollFailure($status, $path, $body, self::fieldErrors($body));
+    }
+
     /**
-     * @param array<string, string> $headers
-     *
      * @return array{status: int, body: string}
      */
-    private function send(string $method, string $url, array $headers, ?string $payload): array
+    private function send(string $method, string $url, ?string $payload): array
     {
+        $headers = ['Authorization' => 'Bearer '.$this->apiKey, 'Accept' => 'application/json'];
+        if (null !== $payload) {
+            $headers['Content-Type'] = 'application/json';
+        }
         if (null !== $this->sender) {
             return ($this->sender)($method, $url, $headers, $payload);
         }
@@ -437,7 +467,7 @@ final class Core
         if (false === $raw) {
             // Deliberately no request detail in the message: it would carry
             // the Authorization header.
-            throw new AryeoException(\in_array($errno, self::RETRYABLE_CURL, true)
+            throw new CurlTransportException($status, \in_array($errno, self::RETRYABLE_CURL, true)
                 ? 'Aryeo transport failure, retryable.'
                 : 'Aryeo transport failure.');
         }
