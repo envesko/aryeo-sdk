@@ -129,6 +129,21 @@ ${rows.join("\n")}
 `;
 }
 
+function methodDocblock(op, validateAmountInCore) {
+  const doc = op.summary ? [op.summary] : [];
+  doc.push(...(op.quirks ?? []));
+  if (validateAmountInCore) doc.push("@param int $amount Amount in integer cents.");
+  for (const [name, filter] of Object.entries(op.filters ?? {})) {
+    if (filter.state === "ignored" && filter.strategy !== "client-side") {
+      doc.push(
+        `${name} is accepted by the API and ignored, returning everything, so it is not offered here.` +
+          (filter.useInstead ? ` Use ${filter.useInstead}.` : ""),
+      );
+    }
+  }
+  return doc.length > 0 ? `    /**\n${doc.map((line) => `     * ${line}`).join("\n     *\n")}\n     */\n` : "";
+}
+
 /** One class per namespace, each method calling into the shared core. */
 function emitResources(manifest) {
   const files = new Map();
@@ -189,20 +204,7 @@ function emitResources(manifest) {
 
       const pairs = args.map((a) => `'${a.name}' => $${a.name}`).join(",\n            ");
 
-      const doc = [];
-      if (op.summary) doc.push(op.summary);
-      for (const quirk of op.quirks ?? []) doc.push(quirk);
-      if (validateAmountInCore) doc.push("@param int $amount Amount in integer cents.");
-      for (const [fname, f] of Object.entries(op.filters ?? {})) {
-        if (f.state === "ignored" && f.strategy !== "client-side") {
-          doc.push(
-            `${fname} is accepted by the API and ignored, returning everything, so it is not offered here.` +
-              (f.useInstead ? ` Use ${f.useInstead}.` : ""),
-          );
-        }
-      }
-      const docblock =
-        doc.length > 0 ? `    /**\n${doc.map((d) => `     * ${d}`).join("\n     *\n")}\n     */\n` : "";
+      const docblock = methodDocblock(op, validateAmountInCore);
 
       methods.push(
         `${docblock}    public function ${methodName}(${signature}): \\Envesko\\Aryeo\\Result\n` +
