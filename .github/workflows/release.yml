@@ -16,7 +16,7 @@ on:
         type: boolean
         default: true
       recovery:
-        description: "On main, verify a prior release using JSON with tag, base64 tarball and Sigstore bundle"
+        description: "On main, recover the signed v0.2.0 package using JSON with tag, base64 tarball and Sigstore bundle"
         type: string
         required: false
 
@@ -95,7 +95,7 @@ jobs:
         run: npm publish --workspace packages/client-ts --dry-run --access public
 
   recover:
-    name: Recover a signed npm release
+    name: Recover the signed v0.2.0 npm release
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.recovery != '' }}
     runs-on: ubuntu-latest
     permissions:

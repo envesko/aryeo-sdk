@@ -6,11 +6,11 @@ import { join } from "node:path";
 
 const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
 const { tag, tarball, bundle } = JSON.parse(event.inputs.recovery);
-assert.equal(typeof tag, "string", "Expected a release tag");
-assert.match(tag, /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/, "Expected a version tag");
+assert.equal(tag, "v0.2.0", "Recovery is limited to the signed release from the OIDC migration");
 const ref = `refs/tags/${tag}`;
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 const commit = git("rev-parse", "--verify", `${ref}^{commit}`);
+assert.equal(commit, "132137bba975f3a90178c9573240f81a95b81cc0", "The original v0.2.0 tag moved");
 git("merge-base", "--is-ancestor", commit, "HEAD");
 
 const dest = process.argv[2];
