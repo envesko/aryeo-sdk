@@ -10,7 +10,7 @@ The tools cover orders, listings, appointments, scheduling, customers, the catal
 
 **Every command below runs on your own machine, in a terminal.** Nothing is typed into the Cloudflare dashboard. `wrangler` is a command line tool that talks to Cloudflare's API for you; the worker itself then runs on Cloudflare's network, not on your machine.
 
-You need [Node 20 or newer](https://nodejs.org), a Cloudflare account with Workers, KV, Durable Objects and rate limiting available, and an Aryeo API token.
+You need [Node 22.12 or newer](https://nodejs.org), a Cloudflare account with Workers, KV, Durable Objects and rate limiting available, and an Aryeo API token.
 
 **Reading the commands:** anything in `<angle brackets>` is yours to replace. Everything else, including names in capitals like `ARYEO_API_TOKEN`, is typed exactly as written. Secret values are never part of a command; you paste them at a prompt.
 
@@ -227,11 +227,12 @@ The token a client receives lasts 30 days and is stored as a hash. Rotating the 
 
 ## Writes
 
-These tools change data in Aryeo. Each requires a confirmation value. For payroll item updates and deletions, the worker checks that `confirm` exactly matches `payRunItemId`. The other tools accept a nonempty acknowledgement.
+These tools change data in Aryeo. Each requires a confirmation value. For order items, echo the parent `order_id` when creating and the selected `orderItemId` when editing or deleting. For payroll item updates and deletions, the worker checks that `confirm` exactly matches `payRunItemId`. The other tools accept a nonempty acknowledgement.
 
 ```
 appointments_cancel   appointments_create   appointments_reschedule
 orders_deliver        orders_tags_add       orders_tags_remove
+order_items_create    order_items_update    order_items_delete
 customers_create      payroll_items_create
 payroll_items_update  payroll_items_delete
 ```

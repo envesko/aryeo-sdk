@@ -38,6 +38,29 @@ Retries cover rate limits, server errors and network timeouts. A record deleted 
 
 Anything that changes data requires you to echo an identifier off the target record, so it cannot fire by accident.
 
+## Order line items
+
+Use `orderItems()->create()` with an order ID and either a catalog product variant ID or the custom item's title, subtitle, description and unit price. Supply prices in integer cents.
+
+```php
+$created = $aryeo->orderItems()->create(
+    order_id: $orderId,
+    confirm: $orderId,
+    title: 'Print',
+    subtitle: '8 by 10',
+    description: 'One mounted print',
+    unit_price_amount: 1200,
+    quantity: 1,
+);
+$itemId = $created->data['data']['id'];
+$aryeo->orderItems()->update(orderItemId: $itemId, confirm: $itemId, quantity: 2);
+$aryeo->orderItems()->delete(orderItemId: $itemId, confirm: $itemId);
+```
+
+For a catalog item, pass `product_variant_id: $variantId` with `order_id` and `confirm`. On an edit, supply only the fields to change. Passing `appointment_id: null` removes the appointment assignment. Omitting that argument preserves it.
+
+Each write is attempted once. Before creating an item, read the order with `$aryeo->orders()->get(orderId: $orderId, include: ['items'])` and record its item IDs. If `HttpException::$outcomeUnknown` is true, read the order again. For a create, compare the new IDs and their fields with your request. For an edit or deletion, check the target ID. If concurrent changes make the outcome ambiguous, reconcile them manually before retrying.
+
 ## Contractor pay-run items
 
 To change the amount on an outstanding item, list the order's payroll with `orderIds: [$orderId]` and `include: ['order', 'company_team_member']`. Pass the selected item's ID, its existing fields and the revised amount in integer cents.

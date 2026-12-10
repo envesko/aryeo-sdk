@@ -15,6 +15,9 @@ export interface OperationDescriptor {
   availability: "available" | "unauthorised" | "absent" | "unverified";
   mutates?: boolean;
   confirmField?: string;
+  confirmInBody?: boolean;
+  writeFields?: Record<string, { type: string; required?: boolean; nullable?: boolean; min?: number; max?: number; maxLength?: number }>;
+  bodyAlternatives?: readonly (readonly string[])[];
   /** False when the upstream evidence came from outside this SDK. */
   exercisedHere?: boolean;
   paginated?: boolean;
@@ -364,6 +367,85 @@ export const OPERATIONS = {
     "paginated": true,
     "includesUnvalidated": true
   },
+  "orderItems.create": {
+    "path": "/order-items",
+    "method": "POST",
+    "availability": "available",
+    "mutates": true,
+    "confirmField": "order_id",
+    "confirmInBody": true,
+    "writeFields": {
+      "order_id": {
+        "type": "uuid",
+        "required": true
+      },
+      "product_variant_id": {
+        "type": "uuid"
+      },
+      "title": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "subtitle": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "description": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "unit_price_amount": {
+        "type": "integer",
+        "min": 0
+      },
+      "quantity": {
+        "type": "integer",
+        "min": 1
+      },
+      "duration": {
+        "type": "integer",
+        "nullable": true,
+        "min": 0,
+        "max": 1440
+      },
+      "appointment_id": {
+        "type": "uuid"
+      },
+      "assigned_company_team_member_id": {
+        "type": "uuid"
+      }
+    },
+    "bodyAlternatives": [
+      [
+        "product_variant_id"
+      ],
+      [
+        "title",
+        "subtitle",
+        "description",
+        "unit_price_amount"
+      ]
+    ],
+    "body": [
+      "order_id",
+      "product_variant_id",
+      "title",
+      "subtitle",
+      "description",
+      "unit_price_amount",
+      "quantity",
+      "duration",
+      "appointment_id",
+      "assigned_company_team_member_id"
+    ]
+  },
+  "orderItems.delete": {
+    "path": "/order-items/{orderItemId}",
+    "method": "DELETE",
+    "availability": "available",
+    "mutates": true,
+    "confirmField": "orderItemId"
+  },
   "orderItems.get": {
     "path": "/order-items/{orderItemId}",
     "method": "GET",
@@ -381,6 +463,63 @@ export const OPERATIONS = {
       "tasks",
       "tasks.company_team_member",
       "tasks.company_team_member.user"
+    ]
+  },
+  "orderItems.update": {
+    "path": "/order-items/{orderItemId}",
+    "method": "PUT",
+    "availability": "available",
+    "mutates": true,
+    "confirmField": "orderItemId",
+    "writeFields": {
+      "product_variant_id": {
+        "type": "uuid"
+      },
+      "title": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "subtitle": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "description": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "unit_price_amount": {
+        "type": "integer",
+        "min": 0
+      },
+      "quantity": {
+        "type": "integer",
+        "min": 1
+      },
+      "duration": {
+        "type": "integer",
+        "nullable": true,
+        "min": 0,
+        "max": 1440
+      },
+      "appointment_id": {
+        "type": "uuid",
+        "nullable": true
+      },
+      "assigned_company_team_member_id": {
+        "type": "uuid",
+        "nullable": true
+      }
+    },
+    "body": [
+      "product_variant_id",
+      "title",
+      "subtitle",
+      "description",
+      "unit_price_amount",
+      "quantity",
+      "duration",
+      "appointment_id",
+      "assigned_company_team_member_id"
     ]
   },
   "orders.create": {

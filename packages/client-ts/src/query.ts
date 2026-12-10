@@ -19,6 +19,10 @@ const ISO_DATE_LIKE = /^\d{4}-\d{2}-\d{2}([T ]|$)/;
 const RESERVED = new Set(["include", "sort", "page", "perPage", "confirm"]);
 const MISSING_PATH_VALUES = new Set<unknown>([undefined, null, ""]);
 
+export function isUuid(value: unknown): boolean {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
 /** Lowercase an enum value, but never a date or timestamp. */
 export function filterValue(value: string | number | boolean): string {
   if (typeof value !== "string") return String(value);

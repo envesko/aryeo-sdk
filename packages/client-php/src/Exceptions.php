@@ -38,6 +38,10 @@ final class HttpException extends AryeoException
         public readonly bool $outcomeUnknown = false,
     ) {
         if ($outcomeUnknown) {
+            if (str_starts_with($path, '/order-items')) {
+                parent::__construct('The order item write outcome is unknown. Read the order with its items and reconcile the change before retrying.');
+                return;
+            }
             parent::__construct('The payroll write outcome is unknown. List the order\'s payroll items and reconcile the target item ID before retrying.');
             return;
         }
@@ -51,6 +55,12 @@ final class HttpException extends AryeoException
 
     /** @param array<string, list<string>> $fields */
     public static function forPayrollFailure(int $status, string $path, string $body = '', array $fields = []): self
+    {
+        return self::forItemWriteFailure($status, $path, $body, $fields);
+    }
+
+    /** @param array<string, list<string>> $fields */
+    public static function forItemWriteFailure(int $status, string $path, string $body = '', array $fields = []): self
     {
         $knownRejection = $status >= 300 && $status < 500 && 408 !== $status;
         return new self($status, $body, $path, $fields, !$knownRejection);

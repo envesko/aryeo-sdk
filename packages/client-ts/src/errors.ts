@@ -46,6 +46,15 @@ export class AryeoHttpError extends AryeoError {
   }
 }
 
+/** A line-item write was sent, but its effect needs a read-back before another attempt. */
+export class AryeoOrderItemWriteOutcomeError extends AryeoError {
+  readonly retryable = false;
+  constructor(readonly targetId: string, method: string, readonly status?: number) {
+    const check = method === "POST" ? `Read order ${targetId} with its items` : `Check order item ${targetId} on its order`;
+    super(`Aryeo may have applied the line-item write${status === undefined ? "." : ` (HTTP ${status}).`} ${check} before retrying.`);
+  }
+}
+
 /** A payroll write was sent and its outcome needs an order-scoped read-back. */
 export class AryeoPayrollWriteOutcomeError extends AryeoError {
   readonly retryable = false;

@@ -11,7 +11,7 @@ export interface ToolDefinition {
 }
 
 /**
- * 42 tools, one per callable operation. Adding an operation to the
+ * 45 tools, one per callable operation. Adding an operation to the
  * manifest adds a tool here; there is no hand-maintained list to fall behind.
  */
 export const TOOLS: ToolDefinition[] = [
@@ -53,7 +53,8 @@ export const TOOLS: ToolDefinition[] = [
           "description": "An Aryeo UUID."
         },
         "reason": {
-          "type": "string"
+          "type": "string",
+          "maximum": 500
         },
         "notify_customer": {
           "type": "boolean"
@@ -707,6 +708,136 @@ export const TOOLS: ToolDefinition[] = [
     }
   },
   {
+    "name": "order_items_create",
+    "operationId": "orderItems.create",
+    "description": "Add a catalogue variant or custom line item to an existing order. For a custom item, supply title, subtitle, description and unit_price_amount. For a catalogue item, supply product_variant_id. WRITE. Adds a charge to the selected order. Review the target details before acting. Set confirm to the exact order_id supplied for this request. Verified through the MCP Worker against a development account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "order_id": {
+          "type": "string",
+          "description": "An Aryeo UUID."
+        },
+        "product_variant_id": {
+          "type": "string",
+          "description": "An Aryeo UUID. The catalogue variant ID. On edit this applies to product items."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "unit_price_amount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Price per unit in integer cents."
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "duration": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1440,
+          "description": "Service minutes per unit for a custom item."
+        },
+        "appointment_id": {
+          "type": "string",
+          "description": "An Aryeo UUID."
+        },
+        "assigned_company_team_member_id": {
+          "type": "string",
+          "description": "An Aryeo UUID."
+        },
+        "confirm": {
+          "type": "string",
+          "description": "Echo the target's order_id to confirm this write."
+        }
+      },
+      "required": [
+        "order_id",
+        "confirm"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "required": [
+          "product_variant_id"
+        ],
+        "properties": {
+          "product_variant_id": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      },
+      "else": {
+        "if": {
+          "required": [
+            "title",
+            "subtitle",
+            "description",
+            "unit_price_amount"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "subtitle": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "description": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          }
+        },
+        "else": false
+      }
+    },
+    "mutates": true
+  },
+  {
+    "name": "order_items_delete",
+    "operationId": "orderItems.delete",
+    "description": "Remove the selected line item from its order. WRITE. Removes this line item and changes the order total. Review the target details before acting. Set confirm to the exact orderItemId supplied for this request. Verified through the MCP Worker against a development account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "orderItemId": {
+          "type": "string",
+          "description": "An Aryeo UUID."
+        },
+        "confirm": {
+          "type": "string",
+          "description": "Echo the target's orderItemId to confirm this write."
+        }
+      },
+      "required": [
+        "orderItemId",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "mutates": true,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
     "name": "order_items_get",
     "operationId": "orderItems.get",
     "description": "A single line item, and the only route that exposes the catalogue product behind it. Valid include values: product, product_variant, order, order.company, appointment, taxes, discount_amounts, discount_amounts.discount, discount_amounts.discount.coupon, tasks, tasks.company_team_member, tasks.company_team_member.user. product_variant.duration is the configured shoot length for that line, which is what appointment length should be derived from. This is also the only reliable way to reach the tasks attached to an order.",
@@ -741,6 +872,83 @@ export const TOOLS: ToolDefinition[] = [
       "required": [
         "orderItemId"
       ]
+    }
+  },
+  {
+    "name": "order_items_update",
+    "operationId": "orderItems.update",
+    "description": "Edit the selected order line item in place. Send only the fields to change. Quantity sets the absolute count. Concurrent quantity updates can overwrite each other. Setting subtitle and description both to empty strings returned HTTP 422 on a custom item in development. WRITE. Changes this line item and can change the order total. Review the target details before acting. Set confirm to the exact orderItemId supplied for this request. Verified through the MCP Worker against a development account.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "orderItemId": {
+          "type": "string",
+          "description": "An Aryeo UUID."
+        },
+        "product_variant_id": {
+          "type": "string",
+          "description": "An Aryeo UUID. The catalogue variant ID. On edit this applies to product items."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "unit_price_amount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Price per unit in integer cents."
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "duration": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1440,
+          "description": "Service minutes per unit for a custom item."
+        },
+        "appointment_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "An Aryeo UUID. Omit to keep the current appointment. Pass null to unassign it."
+        },
+        "assigned_company_team_member_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "An Aryeo UUID."
+        },
+        "confirm": {
+          "type": "string",
+          "description": "Echo the target's orderItemId to confirm this write."
+        }
+      },
+      "required": [
+        "orderItemId",
+        "confirm"
+      ],
+      "additionalProperties": false,
+      "minProperties": 3
+    },
+    "mutates": true,
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
     }
   },
   {
