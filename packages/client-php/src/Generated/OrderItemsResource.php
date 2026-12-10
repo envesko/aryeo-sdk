@@ -73,6 +73,8 @@ final class OrderItemsResource
     /**
      * Edit the selected order line item in place. Send only the fields to change.
      *
+     * Quantity sets the absolute count. Concurrent quantity updates can overwrite each other.
+     *
      * Setting subtitle and description both to empty strings returned HTTP 422 on a custom item in development.
      *
      * @param int $unit_price_amount

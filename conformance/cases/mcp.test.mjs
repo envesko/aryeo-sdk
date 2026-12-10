@@ -105,6 +105,15 @@ describe("writes are unmistakable", () => {
       assert.equal(tool.inputSchema.additionalProperties, false);
       assert.match(tool.description, new RegExp(`exact ${target}`));
     }
+    const create = byName.get("order_items_create").inputSchema;
+    assert.deepEqual(create.if.required, ["product_variant_id"]);
+    assert.deepEqual(new Set(create.else.if.required), new Set(["title", "subtitle", "description", "unit_price_amount"]));
+    assert.equal(create.else.else, false);
+    for (const field of ["title", "subtitle", "description"]) {
+      const nonblank = new RegExp(create.else.if.properties[field].pattern);
+      assert.equal(nonblank.test(" "), false);
+      assert.equal(nonblank.test("Print"), true);
+    }
     const edit = byName.get("order_items_update").inputSchema;
     assert.equal(edit.minProperties, 3);
     assert.deepEqual(edit.properties.appointment_id.type, ["string", "null"]);

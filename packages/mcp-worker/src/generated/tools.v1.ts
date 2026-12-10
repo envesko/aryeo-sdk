@@ -770,7 +770,42 @@ export const TOOLS: ToolDefinition[] = [
         "confirm"
       ],
       "additionalProperties": false,
-      "minProperties": 3
+      "if": {
+        "required": [
+          "product_variant_id"
+        ],
+        "properties": {
+          "product_variant_id": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      },
+      "else": {
+        "if": {
+          "required": [
+            "title",
+            "subtitle",
+            "description",
+            "unit_price_amount"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "subtitle": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "description": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          }
+        },
+        "else": false
+      }
     },
     "mutates": true
   },
@@ -842,7 +877,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     "name": "order_items_update",
     "operationId": "orderItems.update",
-    "description": "Edit the selected order line item in place. Send only the fields to change. Setting subtitle and description both to empty strings returned HTTP 422 on a custom item in development. WRITE. Changes this line item and can change the order total. Review the target details before acting. Set confirm to the exact orderItemId supplied for this request. Verified through the MCP Worker against a development account.",
+    "description": "Edit the selected order line item in place. Send only the fields to change. Quantity sets the absolute count. Concurrent quantity updates can overwrite each other. Setting subtitle and description both to empty strings returned HTTP 422 on a custom item in development. WRITE. Changes this line item and can change the order total. Review the target details before acting. Set confirm to the exact orderItemId supplied for this request. Verified through the MCP Worker against a development account.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -118,6 +118,18 @@ function describe(id, op) {
   return trim(parts.join(" "));
 }
 
+// Keep an object at the root for MCP clients that disallow top-level anyOf.
+function bodyChoiceSchema(op) {
+  const choices = (op.bodyAlternatives ?? []).map((required) => {
+    const properties = Object.fromEntries(required
+      .filter((name) => JSON_TYPE[op.body[name].type] === "string")
+      .map((name) => [name, { type: "string", pattern: "\\S" }]));
+    return { required, properties };
+  });
+  if (!choices.length) return {};
+  return choices.reduceRight((otherwise, choice) => ({ if: choice, else: otherwise }), false);
+}
+
 function inputSchema(id, op) {
   const properties = {};
   const required = [];
@@ -166,7 +178,8 @@ function inputSchema(id, op) {
   return {
     type: "object", properties, ...(required.length > 0 ? { required } : {}),
     ...(id.startsWith("orderItems.") && op.mutates ? { additionalProperties: false } : {}),
-    ...(op.requireBody || op.bodyAlternatives ? { minProperties: required.length + 1 } : {}),
+    ...(op.requireBody ? { minProperties: required.length + 1 } : {}),
+    ...bodyChoiceSchema(op),
   };
 }
 
