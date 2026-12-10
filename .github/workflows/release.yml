@@ -15,10 +15,15 @@ on:
         description: "Build and check without publishing"
         type: boolean
         default: true
+      recovery:
+        description: "On main, verify a prior release using JSON with tag, base64 tarball and Sigstore bundle"
+        type: string
+        required: false
 
 jobs:
   verify:
     name: Everything must pass first
+    if: ${{ !inputs.recovery }}
     runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
       - uses: actions/checkout@v7
@@ -55,8 +60,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
-          cache: npm
+          node-version: "^24.24.0"
+          package-manager-cache: false
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - run: npm run build
@@ -78,12 +83,36 @@ jobs:
       - name: Publish
         if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dryRun }}
         run: npm publish --workspace packages/client-ts --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Dry run
         if: ${{ !startsWith(github.ref, 'refs/tags/v') || inputs.dryRun }}
         run: npm publish --workspace packages/client-ts --dry-run --access public
+
+  recover:
+    name: Recover a signed npm release
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.recovery != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "^24.24.0"
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+      - name: Verify the original release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/verify-npm-recovery.mjs "$RUNNER_TEMP"
+      - name: Publish the verified tarball
+        if: ${{ !inputs.dryRun }}
+        working-directory: ${{ runner.temp }}
+        run: npm publish ./release.tgz --access public --ignore-scripts --provenance-file ./provenance.json
 
   # Packagist reads composer.json from the root of this repository and picks up
   # the tag on its own, so there is nothing to publish here. .gitattributes
