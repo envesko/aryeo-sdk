@@ -59,7 +59,7 @@ $aryeo->orderItems()->delete(orderItemId: $itemId, confirm: $itemId);
 
 For a catalog item, pass `product_variant_id: $variantId` with `order_id` and `confirm`. On an edit, supply only the fields to change. Passing `appointment_id: null` removes the appointment assignment. Omitting that argument preserves it.
 
-Each write is attempted once. If `HttpException::$outcomeUnknown` is true, read the order with `$aryeo->orders()->get(orderId: $orderId, include: ['items'])` and reconcile its items before sending another write.
+Each write is attempted once. Before creating an item, read the order with `$aryeo->orders()->get(orderId: $orderId, include: ['items'])` and record its item IDs. If `HttpException::$outcomeUnknown` is true, read the order again. For a create, compare the new IDs and their fields with your request. For an edit or deletion, check the target ID. If concurrent changes make the outcome ambiguous, reconcile them manually before retrying.
 
 ## Contractor pay-run items
 
