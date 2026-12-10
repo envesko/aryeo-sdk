@@ -15,7 +15,7 @@ export interface OperationDescriptor {
   availability: "available" | "unauthorised" | "absent" | "unverified";
   mutates?: boolean;
   confirmField?: string;
-  /** False when the contract comes from production usage rather than a request fired here. */
+  /** False when the upstream evidence came from outside this SDK. */
   exercisedHere?: boolean;
   paginated?: boolean;
   perPageMax?: number;
@@ -537,6 +537,14 @@ export const OPERATIONS = {
       "note"
     ]
   },
+  "payroll.items.delete": {
+    "path": "/payroll/pay-run-items/{payRunItemId}",
+    "method": "DELETE",
+    "availability": "available",
+    "mutates": true,
+    "confirmField": "payRunItemId",
+    "exercisedHere": false
+  },
   "payroll.items.get": {
     "path": "/payroll/pay-run-items/{payRunItemId}",
     "method": "GET",
@@ -611,6 +619,21 @@ export const OPERATIONS = {
     "sorts": [
       "created_at",
       "-created_at"
+    ]
+  },
+  "payroll.items.update": {
+    "path": "/payroll/pay-run-items/{payRunItemId}",
+    "method": "PUT",
+    "availability": "available",
+    "mutates": true,
+    "confirmField": "payRunItemId",
+    "exercisedHere": false,
+    "body": [
+      "title",
+      "amount",
+      "submitted_date",
+      "order_id",
+      "company_team_member_id"
     ]
   },
   "payroll.runs.list": {

@@ -17,9 +17,11 @@ declare(strict_types=1);
 
 use Envesko\Aryeo\AryeoException;
 use Envesko\Aryeo\Client;
+use Envesko\Aryeo\ConfirmationRequiredException;
 use Envesko\Aryeo\Core;
 use Envesko\Aryeo\Generated\OrdersResource;
 use Envesko\Aryeo\Generated\TasksResource;
+use Envesko\Aryeo\HttpException;
 use Envesko\Aryeo\IgnoredFilterException;
 use Envesko\Aryeo\UnavailableOperationException;
 
@@ -58,13 +60,13 @@ function throws(callable $fn, string $class): bool
     }
 }
 
-function makeClient(array $rows = [], ?array &$seen = null): Client
+function makeClient(array $rows = [], ?array &$seen = null, ?array $response = null): Client
 {
     $seen = [];
-    $sender = function (string $method, string $url, array $headers, ?string $payload) use (&$seen, $rows): array {
-        $seen[] = ['url' => $url, 'headers' => $headers, 'method' => $method];
+    $sender = function (string $method, string $url, array $headers, ?string $payload) use (&$seen, $rows, $response): array {
+        $seen[] = ['url' => $url, 'headers' => $headers, 'method' => $method, 'payload' => $payload];
 
-        return [
+        return $response ?? [
             'status' => 200,
             'body' => json_encode(['data' => $rows, 'meta' => ['last_page' => 1]]),
         ];
@@ -153,6 +155,124 @@ check(
     ),
 );
 check('and nothing was requested', [] === $seen);
+
+echo "\nupdate and delete an existing pay run item\n";
+$itemId = '00000000-0000-4000-8000-000000000001';
+$path = 'https://api.aryeo.com/v1/payroll/pay-run-items/'.$itemId;
+$fields = [
+    'title' => 'Test photos',
+    'amount' => 3,
+    'submitted_date' => '2026-12-10',
+    'company_team_member_id' => '00000000-0000-4000-8000-000000000002',
+    'order_id' => '00000000-0000-4000-8000-000000000003',
+];
+$write = ['payRunItemId' => $itemId, 'confirm' => $itemId];
+$updated = ['status' => 'success', 'data' => ['id' => $itemId, 'amount' => 3]];
+$aryeo = makeClient([], $seen, ['status' => 200, 'body' => json_encode($updated, JSON_THROW_ON_ERROR)]);
+$result = $aryeo->payroll()->itemsUpdate(...($write + $fields));
+check('PUT addresses the existing item', 'PUT' === $seen[0]['method'] && $path === $seen[0]['url']);
+$putBody = json_decode($seen[0]['payload'], true, 512, JSON_THROW_ON_ERROR);
+ksort($putBody);
+ksort($fields);
+check('PUT sends exactly the five writable fields with integer cents', $fields === $putBody);
+check('the update returns the original item ID and its revised amount', $updated === $result->data);
+
+$weakUpdate = require __DIR__.'/php-weak-caller.php';
+$centResponse = ['status' => 'success', 'data' => ['id' => $itemId, 'amount' => 5922]];
+$aryeo = makeClient([], $seen, ['status' => 200, 'body' => json_encode($centResponse, JSON_THROW_ON_ERROR)]);
+$fractionalAmount = array_replace($write + $fields, ['amount' => 59.22]);
+check('a weak PHP caller cannot truncate fractional cents into a payout', throws(
+    static fn () => $weakUpdate($aryeo, $fractionalAmount), InvalidArgumentException::class));
+check('fractional cents from a weak caller never reach the API', [] === $seen);
+$weakUpdate($aryeo, array_replace($write + $fields, ['amount' => 5922]));
+$lastRequest = $seen[array_key_last($seen)];
+check('a weak PHP caller can submit integer cents', 5922 === json_decode($lastRequest['payload'], true, 512, JSON_THROW_ON_ERROR)['amount']);
+
+$aryeo = makeClient([], $seen, ['status' => 204, 'body' => '']);
+$result = $aryeo->payroll()->itemsDelete(...$write);
+check('DELETE sends a bodyless request to the item and accepts an empty 204',
+    'DELETE' === $seen[0]['method'] && $path === $seen[0]['url'] && null === $seen[0]['payload'] && [] === $result->data);
+
+$aryeo = makeClient([], $seen);
+foreach (['update', 'delete'] as $method) {
+    foreach ([null, '', $fields['order_id']] as $echo) {
+        $args = ['payRunItemId' => $itemId, 'confirm' => $echo] + $fields;
+        check($method.' requires the same pay run item ID in confirm', throws(
+            static fn () => $aryeo->core()->call('payroll.items.'.$method, $args), ConfirmationRequiredException::class));
+    }
+    $args = ['payRunItemId' => '.', 'confirm' => '.'] + $fields;
+    check($method.' rejects an invalid target even when confirmation matches', throws(
+        static fn () => $aryeo->core()->call('payroll.items.'.$method, $args), InvalidArgumentException::class));
+}
+foreach (array_keys($fields) as $key) {
+    $args = $write + $fields;
+    unset($args[$key]);
+    check('PUT requires '.$key, throws(static fn () => $aryeo->core()->call('payroll.items.update', $args), InvalidArgumentException::class));
+}
+foreach (['title' => ' ', 'amount' => 1.5, 'submitted_date' => '12/10/2026', 'company_team_member_id' => [], 'order_id' => ''] as $key => $invalid) {
+    $args = array_replace($write + $fields, [$key => $invalid]);
+    check('PUT validates '.$key, throws(static fn () => $aryeo->core()->call('payroll.items.update', $args), InvalidArgumentException::class));
+}
+check('invalid payroll writes never reach the API', [] === $seen);
+foreach (['update', 'delete'] as $method) {
+    $aryeo = makeClient([], $seen, ['status' => 503, 'body' => 'Temporary failure']);
+    try {
+        $aryeo->core()->call('payroll.items.'.$method, $write + $fields);
+        check($method.' reports a 503', false);
+    } catch (HttpException $error) {
+        check($method.' 503 requires reconciliation', 503 === $error->status && $error->outcomeUnknown &&
+            !$error->isRetryable() && str_contains($error->getMessage(), 'reconcile'));
+    }
+    check($method.' is sent only once on a 503', 1 === count($seen));
+}
+foreach (['{"data":', '{}', '{"status":"error"}', '{"status":"success","data":{"id":"different","amount":3}}',
+    json_encode(['status'=>'success', 'data'=>['id'=>$itemId, 'amount'=>4]], JSON_THROW_ON_ERROR)] as $responseBody) {
+    $aryeo = makeClient([], $seen, ['status' => 200, 'body' => $responseBody]);
+    try {
+        $aryeo->payroll()->itemsUpdate(...($write + $fields));
+        check('unconfirmed PUT response is reported', false);
+    } catch (HttpException $error) {
+        check('unconfirmed PUT response leaves the write outcome unknown', 200 === $error->status && $error->outcomeUnknown && !$error->isRetryable());
+    }
+}
+$priorFailure = new HttpException(429, '', $path, [], true);
+$aryeo = new Client(new Core('test-key', ['sender' => static fn () => throw $priorFailure]));
+try {
+    $aryeo->payroll()->itemsDelete(...$write);
+    check('indeterminate transport exception is reported', false);
+} catch (HttpException $error) {
+    check('transport uncertainty survives a normally retryable HTTP status', $error === $priorFailure && !$error->isRetryable());
+}
+$aryeo = makeClient([], $seen, ['status' => 422, 'body' => '{"data":{"amount":["Invalid amount"]}}']);
+try {
+    $aryeo->payroll()->itemsUpdate(...($write + $fields));
+    check('validation rejection is reported', false);
+} catch (HttpException $error) {
+    check('definite provider rejection preserves field errors', 422 === $error->status && !$error->outcomeUnknown &&
+        ['amount' => ['Invalid amount']] === $error->fields);
+}
+
+$server = proc_open([PHP_BINARY, __DIR__.'/php-partial-responses.php'], [1 => ['pipe', 'w']], $pipes);
+if (!\is_resource($server)) { throw new \RuntimeException('Cannot start loopback test server.'); }
+try {
+    $address = trim((string) fgets($pipes[1]));
+    if ('' === $address) { throw new \RuntimeException('Loopback server failed to bind.'); }
+    $local = new Client(new Core('test-key', [
+        'baseUrl' => 'http://'.$address.'/v1', 'timeoutSeconds' => 3,
+    ]));
+    foreach ([0 => true, 422 => false, 200 => true] as $status => $unknown) {
+        try {
+            $local->payroll()->itemsDelete(...$write);
+            check('incomplete cURL response is reported', false);
+        } catch (HttpException $error) {
+            check('incomplete cURL response preserves status '.$status.' and write certainty',
+                $status === $error->status && $unknown === $error->outcomeUnknown && !$error->isRetryable());
+        }
+    }
+} finally {
+    fclose($pipes[1]);
+    check('loopback server received all three payroll requests', 0 === proc_close($server));
+}
 
 echo "\ncredentials\n";
 $aryeo = makeClient([], $seen);

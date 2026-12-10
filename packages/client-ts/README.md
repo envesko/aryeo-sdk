@@ -42,6 +42,26 @@ Anything that changes data requires you to echo an identifier off the target rec
 await aryeo.orders.tags.add({ orderId, tagId, confirm: String(order.number) });
 ```
 
+## Contractor pay-run items
+
+To change the amount on an outstanding item, list the order's payroll with `orderIds: [orderId]` and `include: ["order", "company_team_member"]`. Pass the selected item's ID, its existing fields and the revised amount in integer cents.
+
+```ts
+await aryeo.payroll.items.update({
+  payRunItemId: item.id,
+  confirm: item.id,
+  title: item.title,
+  submitted_date: item.submitted_date,
+  order_id: item.order.id,
+  company_team_member_id: item.company_team_member.id,
+  amount: revisedCents,
+});
+```
+
+To remove a payout, call `aryeo.payroll.items.delete({ payRunItemId: item.id, confirm: item.id })`. Aryeo returns an empty HTTP 204 response. Read back the order's payroll list to verify the change.
+
+A successful update confirms the requested item ID and amount. A timeout, server error, or missing acknowledgement can leave the write outcome unknown. The client raises `AryeoPayrollWriteOutcomeError` with `retryable: false`. Check the item ID in the order's payroll list before retrying.
+
 ## Errors
 
 `AryeoHttpError`, `AryeoDeletedUpstreamError`, `AryeoUnavailableOperationError`, `AryeoConfirmationError`, `AryeoIgnoredFilterError`. All extend `AryeoError`.

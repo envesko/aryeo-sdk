@@ -6,7 +6,7 @@
  * a live API key reached a log table in the codebase this SDK came from. If
  * the token never leaves this module, no call site can leak it.
  */
-import { AryeoDeletedUpstreamError, AryeoHttpError } from "./errors.js";
+import { AryeoDeletedUpstreamError, AryeoHttpError, AryeoPayrollWriteOutcomeError } from "./errors.js";
 
 export interface TransportOptions {
   apiKey: string;
@@ -30,6 +30,7 @@ export interface RequestSpec {
   body?: unknown;
   /** Set when the caller knows the record existed, so a 404 means deleted. */
   expectExisting?: boolean;
+  payRunItemId?: string;
 }
 
 const RETRYABLE_NETWORK = new Set(["ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN"]);
@@ -67,6 +68,7 @@ export class Transport {
         const { response, text } = await this.#send(url, spec);
 
         if (response.ok) {
+          if (spec.payRunItemId) return readPayrollResponse<T>(spec.payRunItemId, spec, response.status, text);
           return (text.length > 0 ? JSON.parse(text) : {}) as T;
         }
 
@@ -88,6 +90,7 @@ export class Transport {
         await this.#backoff(attempt, response, spec.path, response.status);
         continue;
       } catch (err) {
+        if (spec.payRunItemId) throw payrollWriteFailure(spec.payRunItemId, err);
         if (err instanceof AryeoDeletedUpstreamError) throw err;
         if (err instanceof AryeoHttpError && !err.retryable) throw err;
         if (attempt === maxAttempts) throw err;
@@ -110,6 +113,7 @@ export class Transport {
 
   async #send(url: string, spec: RequestSpec): Promise<{ response: Response; text: string }> {
     const controller = new AbortController();
+    let received: Response | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
@@ -131,9 +135,14 @@ export class Transport {
           ...(spec.body !== undefined ? { body: JSON.stringify(spec.body) } : {}),
           signal: controller.signal,
         });
+        received = response;
         return { response, text: await response.text() };
       })();
       return await Promise.race([request, deadline]);
+    } catch (error) {
+      // Preserve a received HTTP status even if its body stream was lost.
+      if (spec.payRunItemId && received) return { response: received, text: "" };
+      throw error;
     } finally {
       clearTimeout(timer);
     }
@@ -149,6 +158,31 @@ export class Transport {
     this.#onRetry?.({ attempt, delayMs, path, ...(status !== undefined ? { status } : {}) });
     await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
+}
+
+function readPayrollResponse<T>(itemId: string, spec: RequestSpec, status: number, text: string): T {
+  if (spec.method === "DELETE" && status === 204 && text === "") return {} as T;
+  if (spec.method === "PUT" && status === 200) {
+    const amount = (spec.body as { amount: number }).amount;
+    try {
+      const payload = JSON.parse(text);
+      if (payload?.status === "success" && payload.data?.id === itemId && payload.data.amount === amount) {
+        return payload as T;
+      }
+    } catch {
+      // A malformed success response cannot confirm the outcome.
+    }
+  }
+  throw new AryeoPayrollWriteOutcomeError(itemId, status);
+}
+
+function payrollWriteFailure(itemId: string, error: unknown): unknown {
+  if (error instanceof AryeoPayrollWriteOutcomeError) return error;
+  if (error instanceof AryeoHttpError) {
+    if (error.status !== 408 && error.status < 500) return error;
+    return new AryeoPayrollWriteOutcomeError(itemId, error.status);
+  }
+  return new AryeoPayrollWriteOutcomeError(itemId);
 }
 
 /**

@@ -1,0 +1,31 @@
+{
+  "probedAt": "2026-12-10",
+  "generation": "v1",
+  "account": { "kind": "development", "fixture": "One disposable outstanding item on a synthetic order." },
+  "collection": "/payroll/pay-run-items",
+  "item": "/payroll/pay-run-items/{id}",
+  "beforeContractorPayrollEnabled": { "listHttp": 403, "createHttp": 403 },
+  "readBack": {
+    "method": "GET",
+    "filter": "filter[order_ids][0]",
+    "include": "order,company_team_member",
+    "http": 200,
+    "pagesPerRead": 1,
+    "baselineCount": 0
+  },
+  "afterContractorPayrollEnabled": [
+    { "method": "POST", "amountCents": 1, "http": 201, "listedPayRunItemCount": 1, "listedCents": 1, "listedIdMatchesCreatedId": true },
+    { "method": "PATCH", "body": { "amount": 2 }, "http": 401, "message": "Unauthorized", "listedPayRunItemCount": 1, "listedCents": 1, "listedIdMatchesCreatedId": true },
+    {
+      "method": "PUT",
+      "originalFieldsSent": ["title", "submitted_date", "order_id", "company_team_member_id"],
+      "amountCents": 3,
+      "http": 200,
+      "listedPayRunItemCount": 1,
+      "listedCents": 3,
+      "listedIdMatchesCreatedId": true,
+      "preservedFields": ["title", "submitted_date", "order_id", "company_team_member_id", "status"]
+    },
+    { "method": "DELETE", "requestBody": null, "http": 204, "emptyResponseBody": true, "listedPayRunItemCount": 0, "createdIdAbsent": true }
+  ]
+}

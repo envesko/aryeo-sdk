@@ -1235,6 +1235,32 @@
       },
       "exercisedHere": false
     },
+    "payroll.items.delete": {
+      "path": "/payroll/pay-run-items/{payRunItemId}",
+      "method": "DELETE",
+      "summary": "Remove an outstanding contractor pay-run item. Aryeo returns HTTP 204 with an empty body.",
+      "availability": {
+        "state": "available",
+        "note": "Verified by a direct API call on a disposable outstanding item in a dev account with Contractor Payroll enabled."
+      },
+      "mutates": true,
+      "destructive": true,
+      "confirmation": {
+        "kind": "echoIdentifier",
+        "field": "payRunItemId",
+        "warns": "Removes this payout from the contractor's payroll."
+      },
+      "pathParams": {
+        "payRunItemId": { "type": "uuid", "required": true }
+      },
+      "evidence": {
+        "file": "2026-12-10-payroll.json",
+        "date": "2026-12-10",
+        "source": "development",
+        "measurement": "DELETE returned 204. The complete order-filtered list went from one item to zero."
+      },
+      "exercisedHere": false
+    },
     "payroll.items.get": {
       "path": "/payroll/pay-run-items/{payRunItemId}",
       "method": "GET",
@@ -1373,13 +1399,50 @@
       },
       "quirks": [
         "The default record carries no order or team member. Ask for the includes.",
-        "pay_run is an accepted include but came back empty on every account checked."
+        "pay_run is an accepted include but came back empty on every account checked.",
+        "With Contractor Payroll enabled in a dev account, PUT /payroll/pay-run-items/{id} returned 200 with the same ID when the original title, submitted_date, order_id and company_team_member_id were sent with the new amount in cents. DELETE returned 204 with an empty body. An amount-only PATCH returned 401. Verified on one outstanding item via the order-filtered list (2026-12-10-payroll.json)."
       ],
       "evidence": {
         "file": "2026-08-29-payroll.json",
         "date": "2026-08-29",
         "measurement": "2404"
       }
+    },
+    "payroll.items.update": {
+      "path": "/payroll/pay-run-items/{payRunItemId}",
+      "method": "PUT",
+      "summary": "Update an outstanding contractor pay-run item in place. To change its amount, copy the title, submitted date, order ID and team member ID from the existing item.",
+      "quirks": [
+        "PUT sends an absolute amount without a version precondition. Coordinate writers for the same item and read its current fields before calculating an update."
+      ],
+      "availability": {
+        "state": "available",
+        "note": "Verified by a direct API call on a disposable outstanding item in a dev account with Contractor Payroll enabled."
+      },
+      "mutates": true,
+      "destructive": true,
+      "confirmation": {
+        "kind": "echoIdentifier",
+        "field": "payRunItemId",
+        "warns": "Changes the payout recorded for this contractor and order."
+      },
+      "pathParams": {
+        "payRunItemId": { "type": "uuid", "required": true }
+      },
+      "body": {
+        "title": { "type": "string", "required": true },
+        "amount": { "type": "money", "required": true, "units": "minor units", "note": "Integer cents." },
+        "submitted_date": { "type": "date", "required": true },
+        "order_id": { "type": "uuid", "required": true },
+        "company_team_member_id": { "type": "uuid", "required": true }
+      },
+      "evidence": {
+        "file": "2026-12-10-payroll.json",
+        "date": "2026-12-10",
+        "source": "development",
+        "measurement": "PUT returned 200. The order-filtered list showed the same outstanding item ID and its new amount."
+      },
+      "exercisedHere": false
     },
     "payroll.runs.list": {
       "path": "/payroll/pay-runs",

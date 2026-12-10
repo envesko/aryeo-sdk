@@ -120,8 +120,12 @@ export class AryeoClient {
     items: {
       create: (params: T.PayrollItemsCreateParams): Promise<Result<unknown>> =>
         this.#core.call("payroll.items.create", params),
+      delete: (params: T.PayrollItemsDeleteParams): Promise<Result<unknown>> =>
+        this.#core.call("payroll.items.delete", params),
       list: (params: T.PayrollItemsListParams): Promise<Result<unknown>> =>
         this.#core.call("payroll.items.list", params),
+      update: (params: T.PayrollItemsUpdateParams): Promise<Result<unknown>> =>
+        this.#core.call("payroll.items.update", params),
     },
   };
   readonly productCategories = {
