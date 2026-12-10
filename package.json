@@ -13,7 +13,7 @@
     "packages/*"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "validate": "node tools/validate-manifest.mjs",

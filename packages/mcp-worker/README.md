@@ -10,7 +10,7 @@ Lets Claude and other agents work an Aryeo account directly, over the Model Cont
 
 **Every command below runs on your own machine, in a terminal.** Nothing is typed into the Cloudflare dashboard. `wrangler` is a command line tool that talks to Cloudflare's API for you; the worker itself then runs on Cloudflare's network, not on your machine.
 
-You need [Node 20 or newer](https://nodejs.org), a Cloudflare account with Workers, KV, Durable Objects and rate limiting available, and an Aryeo API token.
+You need [Node 22.12 or newer](https://nodejs.org), a Cloudflare account with Workers, KV, Durable Objects and rate limiting available, and an Aryeo API token.
 
 **Reading the commands:** anything in `<angle brackets>` is yours to replace. Everything else, including names in capitals like `ARYEO_API_TOKEN`, is typed exactly as written. Secret values are never part of a command; you paste them at a prompt.
 
