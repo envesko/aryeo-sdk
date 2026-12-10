@@ -34,11 +34,24 @@ final class PayrollResource
     }
 
     /**
+     * Remove an outstanding contractor pay-run item. Aryeo returns HTTP 204 with an empty body.
+     */
+    public function itemsDelete(string $payRunItemId, string $confirm): \Envesko\Aryeo\Result
+    {
+        return $this->core->call('payroll.items.delete', array_filter([
+            'payRunItemId' => $payRunItemId,
+            'confirm' => $confirm,
+        ], static fn ($value) => $value !== null));
+    }
+
+    /**
      * Pay run items. Amounts are in minor units.
      *
      * The default record carries no order or team member. Ask for the includes.
      *
      * pay_run is an accepted include but came back empty on every account checked.
+     *
+     * With Contractor Payroll enabled in a dev account, PUT /payroll/pay-run-items/{id} returned 200 with the same ID when the original title, submitted_date, order_id and company_team_member_id were sent with the new amount in cents. DELETE returned 204 with an empty body. An amount-only PATCH returned 401. Verified on one outstanding item via the order-filtered list (2026-12-10-payroll.json).
      *
      * orderId is accepted by the API and ignored, returning everything, so it is not offered here. Use orderIds.
      *
@@ -61,6 +74,26 @@ final class PayrollResource
             'sort' => $sort,
             'page' => $page,
             'perPage' => $perPage,
+        ], static fn ($value) => $value !== null));
+    }
+
+    /**
+     * Update an outstanding contractor pay-run item in place. To change its amount, copy the title, submitted date, order ID and team member ID from the existing item.
+     *
+     * PUT sends an absolute amount without a version precondition. Coordinate writers for the same item and read its current fields before calculating an update.
+     *
+     * @param int $amount Amount in integer cents.
+     */
+    public function itemsUpdate(string $payRunItemId, string $title, mixed $amount, string $submitted_date, string $order_id, string $company_team_member_id, string $confirm): \Envesko\Aryeo\Result
+    {
+        return $this->core->call('payroll.items.update', array_filter([
+            'payRunItemId' => $payRunItemId,
+            'title' => $title,
+            'amount' => $amount,
+            'submitted_date' => $submitted_date,
+            'order_id' => $order_id,
+            'company_team_member_id' => $company_team_member_id,
+            'confirm' => $confirm,
         ], static fn ($value) => $value !== null));
     }
 }

@@ -46,6 +46,15 @@ export class AryeoHttpError extends AryeoError {
   }
 }
 
+/** A payroll write was sent and its outcome needs an order-scoped read-back. */
+export class AryeoPayrollWriteOutcomeError extends AryeoError {
+  readonly retryable = false;
+  constructor(readonly payRunItemId: string, readonly status?: number) {
+    super(`Aryeo may have applied the payroll write${status === undefined ? "." : ` (HTTP ${status}).`} ` +
+      `List the order's payroll items and check item ${payRunItemId} before retrying.`);
+  }
+}
+
 /**
  * A record that was known to exist and no longer does. Callers should
  * reconcile their own copy rather than retry.

@@ -80,7 +80,7 @@ export class AryeoCore {
 
     if (operationId === "scheduling.itemGroupings.list") {
       const itemId = params["item_ids"];
-      if (typeof itemId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId)) {
+      if (!isUuid(itemId)) {
         throw new AryeoError("item_ids must be one UUID string");
       }
     }
@@ -91,8 +91,13 @@ export class AryeoCore {
 
     if (descriptor.mutates) {
       const field = descriptor.confirmField ?? "identifier";
-      if (typeof params["confirm"] !== "string" || params["confirm"].length === 0) {
+      const confirmation = params["confirm"];
+      if (typeof confirmation !== "string" || confirmation.length === 0 ||
+          (descriptor.path.includes(`{${field}}`) && confirmation !== params[field])) {
         throw new AryeoConfirmationError(operationId, field);
+      }
+      if (field === "payRunItemId" && !isUuid(params[field])) {
+        throw new AryeoError("payRunItemId must be one UUID string");
       }
     }
 
@@ -111,6 +116,7 @@ export class AryeoCore {
       for (const key of descriptor.body) {
         if (rest[key] !== undefined) body[key] = rest[key];
       }
+      if (operationId === "payroll.items.update") validatePayrollUpdate(body);
     }
 
     if (clientSide.length === 0) {
@@ -118,6 +124,7 @@ export class AryeoCore {
         method: descriptor.method,
         path,
         query,
+        ...(descriptor.confirmField === "payRunItemId" ? { payRunItemId: params["payRunItemId"] as string } : {}),
         ...(body ? { body } : {}),
       });
       return {
@@ -193,6 +200,21 @@ export class AryeoCore {
       },
     };
   }
+}
+
+function isUuid(value: unknown): boolean {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+function validatePayrollUpdate(body: Record<string, unknown>): void {
+  if (typeof body.title !== "string" || !body.title.trim()) throw new AryeoError("title is required");
+  if (typeof body.submitted_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.submitted_date)) {
+    throw new AryeoError("submitted_date must be YYYY-MM-DD");
+  }
+  for (const field of ["order_id", "company_team_member_id"]) {
+    if (!isUuid(body[field])) throw new AryeoError(`${field} must be one UUID string`);
+  }
+  if (!Number.isSafeInteger(body.amount)) throw new AryeoError("amount must be integer cents");
 }
 
 /** Compare a caller value against a record field, including nested ids. */

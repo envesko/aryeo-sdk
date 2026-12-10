@@ -116,6 +116,10 @@
           "default": false,
           "description": "True for anything that changes upstream state. Mutating operations are generated behind the confirmation gate and are never invoked by the probe tooling."
         },
+        "destructive": {
+          "type": "boolean",
+          "description": "Set the MCP destructive hint for a write that replaces or removes existing data."
+        },
         "confirmation": {
           "$ref": "#/$defs/confirmation",
           "description": "Required when mutates is true."
@@ -197,7 +201,7 @@
         "exercisedHere": {
           "type": "boolean",
           "default": true,
-          "description": "False when the contract is known from production usage but no request has been fired from this repository. A fact about us, not about the API."
+          "description": "False when the contract was verified outside the SDK, such as through a production integration or a direct request to a development account."
         }
       },
       "allOf": [
@@ -405,10 +409,11 @@
         "source": {
           "enum": [
             "probe",
-            "production"
+            "production",
+            "development"
           ],
           "default": "probe",
-          "description": "probe: measured by the probe tool. production: read out of code that has been running against a live account, which is how mutating operations are described."
+          "description": "The probe tool, a production integration, or a direct API request against a development account."
         }
       }
     }

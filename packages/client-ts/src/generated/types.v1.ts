@@ -390,6 +390,15 @@ export interface PayrollItemsCreateParams {
   confirm: string;
 }
 
+/**
+ * Remove an outstanding contractor pay-run item. Aryeo returns HTTP 204 with an empty body.
+ */
+export interface PayrollItemsDeleteParams {
+  payRunItemId: string;
+  /** Echo the target's payRunItemId to confirm. Removes this payout from the contractor's payroll. */
+  confirm: string;
+}
+
 export type PayrollItemsListInclude = "company_team_member" | "company_team_member.user" | "companyTeamMember" | "companyTeamMember.user" | "created_by_company_team_member" | "created_by_company_team_member.user" | "createdByCompanyTeamMember" | "createdByCompanyTeamMember.user" | "order" | "order.address" | "order.customer" | "owner" | "pay_run";
 
 export type PayrollItemsListSort = "created_at" | "-created_at";
@@ -400,6 +409,8 @@ export type PayrollItemsListSort = "created_at" | "-created_at";
  * The default record carries no order or team member. Ask for the includes.
  *
  * pay_run is an accepted include but came back empty on every account checked.
+ *
+ * With Contractor Payroll enabled in a dev account, PUT /payroll/pay-run-items/{id} returned 200 with the same ID when the original title, submitted_date, order_id and company_team_member_id were sent with the new amount in cents. DELETE returned 204 with an empty body. An amount-only PATCH returned 401. Verified on one outstanding item via the order-filtered list (2026-12-10-payroll.json).
  *
  * @remarks orderId is accepted and ignored, returning everything, so it is not offered here. Use orderIds instead.
  *
@@ -422,6 +433,22 @@ export interface PayrollItemsListParams {
   sort?: PayrollItemsListSort;
   page?: number;
   perPage?: number;
+}
+
+/**
+ * Update an outstanding contractor pay-run item in place. To change its amount, copy the title, submitted date, order ID and team member ID from the existing item.
+ *
+ * PUT sends an absolute amount without a version precondition. Coordinate writers for the same item and read its current fields before calculating an update.
+ */
+export interface PayrollItemsUpdateParams {
+  payRunItemId: string;
+  title: string;
+  amount: number;
+  submitted_date: string;
+  order_id: string;
+  company_team_member_id: string;
+  /** Echo the target's payRunItemId to confirm. Changes the payout recorded for this contractor and order. */
+  confirm: string;
 }
 
 /**

@@ -4,7 +4,7 @@ Lets Claude and other agents work an Aryeo account directly, over the Model Cont
 
 **You host this yourself.** One deployment serves one Aryeo account: yours. Nobody operates a shared instance, and there is no account to sign up for. The whole thing is about a hundred lines on top of `@envesko/aryeo-client`, because every tool is generated from the same description of the API the clients are.
 
-39 tools covering orders, listings, appointments, scheduling, customers, the catalogue, team members, tags, tasks and payroll.
+The tools cover orders, listings, appointments, scheduling, customers, the catalogue, team members, tags, tasks and payroll.
 
 ## Deploy it
 
@@ -120,7 +120,7 @@ Check the configured `workers.dev` URL, route or Custom Domain. If no route was 
 
 ```bash
 curl https://<worker-hostname>/health
-# {"ok":true,"server":"aryeo","tools":39}
+# {"ok":true,"server":"aryeo","tools":42}
 ```
 
 **6. Connect Claude.** Add a custom connector pointing at that URL. Claude registers itself, sends you to an approval page, and you paste the approval code from step 4. That is the only time you need it.
@@ -227,15 +227,18 @@ The token a client receives lasts 30 days and is stored as a hash. Rotating the 
 
 ## Writes
 
-Eight tools change data in Aryeo. They require a nonempty confirmation value, but the server does not compare it to the target or verify that the record was read. Treat this as an acknowledgment, not a target-verification safeguard, and review consequential actions before calling them.
+These tools change data in Aryeo. Each requires a confirmation value. For payroll item updates and deletions, the worker checks that `confirm` exactly matches `payRunItemId`. The other tools accept a nonempty acknowledgement.
 
 ```
 appointments_cancel   appointments_create   appointments_reschedule
 orders_deliver        orders_tags_add       orders_tags_remove
 customers_create      payroll_items_create
+payroll_items_update  payroll_items_delete
 ```
 
 `orders_deliver` publishes a listing and emails the agent. `appointments_cancel` tells whoever holds the slot that it is gone. Neither can be undone from here.
+
+With Contractor Payroll enabled, use `payroll_items_list` with `orderIds` and `include: ["order", "company_team_member"]` to identify the outstanding item. For `payroll_items_update`, supply its existing `title`, `submitted_date`, `order_id`, and `company_team_member_id` with the new `amount` in integer cents. For `payroll_items_delete`, supply only `payRunItemId` and its matching `confirm`. List the order again to check the updated amount on the same ID. After deletion, check every page for that ID.
 
 If you would rather run read-only, do not grant those: deploy with an Aryeo token that lacks write permission. The server does not restrict by tool, and pretending otherwise would be security theatre when the token behind it can do everything.
 

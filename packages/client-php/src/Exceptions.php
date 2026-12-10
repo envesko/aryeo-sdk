@@ -17,6 +17,15 @@ class AryeoException extends \RuntimeException
 {
 }
 
+/** @internal cURL can receive the HTTP status before a transfer fails. */
+final class CurlTransportException extends AryeoException
+{
+    public function __construct(public readonly int $status, string $message)
+    {
+        parent::__construct($message);
+    }
+}
+
 /** A non-success response from the API. */
 final class HttpException extends AryeoException
 {
@@ -26,13 +35,25 @@ final class HttpException extends AryeoException
         public readonly string $body,
         public readonly string $path,
         public readonly array $fields = [],
+        public readonly bool $outcomeUnknown = false,
     ) {
+        if ($outcomeUnknown) {
+            parent::__construct('The payroll write outcome is unknown. List the order\'s payroll items and reconcile the target item ID before retrying.');
+            return;
+        }
         parent::__construct(sprintf(
             'Aryeo %d on %s: %s',
             $status,
             $path,
             self::summarise($body, $fields),
         ));
+    }
+
+    /** @param array<string, list<string>> $fields */
+    public static function forPayrollFailure(int $status, string $path, string $body = '', array $fields = []): self
+    {
+        $knownRejection = $status >= 300 && $status < 500 && 408 !== $status;
+        return new self($status, $body, $path, $fields, !$knownRejection);
     }
 
     /**
@@ -42,7 +63,7 @@ final class HttpException extends AryeoException
      */
     public function isRetryable(): bool
     {
-        return 429 === $this->status || ($this->status >= 500 && $this->status < 600);
+        return !$this->outcomeUnknown && (429 === $this->status || ($this->status >= 500 && $this->status < 600));
     }
 
     /** @param array<string, list<string>> $fields */

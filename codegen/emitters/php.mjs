@@ -129,6 +129,21 @@ ${rows.join("\n")}
 `;
 }
 
+function methodDocblock(op, validateAmountInCore) {
+  const doc = op.summary ? [op.summary] : [];
+  doc.push(...(op.quirks ?? []));
+  if (validateAmountInCore) doc.push("@param int $amount Amount in integer cents.");
+  for (const [name, filter] of Object.entries(op.filters ?? {})) {
+    if (filter.state === "ignored" && filter.strategy !== "client-side") {
+      doc.push(
+        `${name} is accepted by the API and ignored, returning everything, so it is not offered here.` +
+          (filter.useInstead ? ` Use ${filter.useInstead}.` : ""),
+      );
+    }
+  }
+  return doc.length > 0 ? `    /**\n${doc.map((line) => `     * ${line}`).join("\n     *\n")}\n     */\n` : "";
+}
+
 /** One class per namespace, each method calling into the shared core. */
 function emitResources(manifest) {
   const files = new Map();
@@ -155,6 +170,9 @@ function emitResources(manifest) {
           : parts.slice(1, -1).join("") + studly(parts[parts.length - 1]);
       const methodName = method.charAt(0).toLowerCase() + method.slice(1);
 
+      // A weak PHP caller can truncate a fractional payout before an int-typed
+      // method runs. Let Core check the original value for this operation.
+      const validateAmountInCore = id === "payroll.items.update";
       const args = [];
       for (const [pname, p] of Object.entries(op.pathParams ?? {})) {
         args.push({ name: pname, type: phpType(p), required: true });
@@ -166,7 +184,8 @@ function emitResources(manifest) {
         args.push({ name: pname, type: phpType(p), required: Boolean(p.required) });
       }
       for (const [bname, b] of Object.entries(op.body ?? {})) {
-        args.push({ name: bname, type: phpType(b), required: Boolean(b.required) });
+        const type = validateAmountInCore && bname === "amount" ? "mixed" : phpType(b);
+        args.push({ name: bname, type, required: Boolean(b.required) });
       }
       if (op.includes && op.includes.length > 0) args.push({ name: "include", type: "array", required: false });
       if (op.sorts && op.sorts.length > 0) args.push({ name: "sort", type: "string", required: false });
@@ -185,19 +204,7 @@ function emitResources(manifest) {
 
       const pairs = args.map((a) => `'${a.name}' => $${a.name}`).join(",\n            ");
 
-      const doc = [];
-      if (op.summary) doc.push(op.summary);
-      for (const quirk of op.quirks ?? []) doc.push(quirk);
-      for (const [fname, f] of Object.entries(op.filters ?? {})) {
-        if (f.state === "ignored" && f.strategy !== "client-side") {
-          doc.push(
-            `${fname} is accepted by the API and ignored, returning everything, so it is not offered here.` +
-              (f.useInstead ? ` Use ${f.useInstead}.` : ""),
-          );
-        }
-      }
-      const docblock =
-        doc.length > 0 ? `    /**\n${doc.map((d) => `     * ${d}`).join("\n     *\n")}\n     */\n` : "";
+      const docblock = methodDocblock(op, validateAmountInCore);
 
       methods.push(
         `${docblock}    public function ${methodName}(${signature}): \\Envesko\\Aryeo\\Result\n` +

@@ -81,7 +81,7 @@ async function dispatchRequest(body: JsonRpcRequest, env: Env, protocolVersion =
     case "notifications/initialized":
       return new Response(null, { status: 204 });
     case "tools/list":
-      return result(body.id, { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
+      return result(body.id, { tools: TOOLS.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, annotations })) });
     case "tools/call":
       return dispatchTool(body, env);
     case "ping":
