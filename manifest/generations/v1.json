@@ -1412,6 +1412,9 @@
       "path": "/payroll/pay-run-items/{payRunItemId}",
       "method": "PUT",
       "summary": "Update an outstanding contractor pay-run item in place. To change its amount, copy the title, submitted date, order ID and team member ID from the existing item.",
+      "quirks": [
+        "PUT sends an absolute amount without a version precondition. Coordinate writers for the same item and read its current fields before calculating an update."
+      ],
       "availability": {
         "state": "available",
         "note": "Verified by a direct API call on a disposable outstanding item in a dev account with Contractor Payroll enabled."

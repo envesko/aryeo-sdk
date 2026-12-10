@@ -1138,7 +1138,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     "name": "payroll_items_update",
     "operationId": "payroll.items.update",
-    "description": "Update an outstanding contractor pay-run item in place. To change its amount, copy the title, submitted date, order ID and team member ID from the existing item. WRITE. Changes the payout recorded for this contractor and order. Review the target details before acting. Set confirm to the exact payRunItemId supplied for this request. The REST request was verified in a development account.",
+    "description": "Update an outstanding contractor pay-run item in place. To change its amount, copy the title, submitted date, order ID and team member ID from the existing item. PUT sends an absolute amount without a version precondition. Coordinate writers for the same item and read its current fields before calculating an update. WRITE. Changes the payout recorded for this contractor and order. Review the target details before acting. Set confirm to the exact payRunItemId supplied for this request. The REST request was verified in a development account.",
     "inputSchema": {
       "type": "object",
       "properties": {

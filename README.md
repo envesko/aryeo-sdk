@@ -78,6 +78,8 @@ The SDK can list, create, update and delete contractor pay-run items. Updates an
 
 To verify a write, call `GET /v1/payroll/pay-run-items` with `filter[order_ids][0]` set to the order ID and `include=order,company_team_member`. Match the item ID and amount after an update. After a delete, check through `meta.last_page` before treating the item as absent. The successful PUT used all five fields above. Amount-only PUT and changes to submitted items remain unverified. [Dev account test results](evidence/2026-12-10-payroll.json)
 
+The SDK sends an absolute amount without a version precondition. When several writers can edit the same item, coordinate those edits and read the current fields before calculating a new payout. The dev test did not establish how Aryeo handles concurrent updates.
+
 ## Repository
 
 This is a monorepo. The clients are generated from `manifest/`, which is the only place a fact about the API is written down. `packages/` is output and is regenerated on every build.

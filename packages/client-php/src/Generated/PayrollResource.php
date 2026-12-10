@@ -80,6 +80,8 @@ final class PayrollResource
     /**
      * Update an outstanding contractor pay-run item in place. To change its amount, copy the title, submitted date, order ID and team member ID from the existing item.
      *
+     * PUT sends an absolute amount without a version precondition. Coordinate writers for the same item and read its current fields before calculating an update.
+     *
      * @param int $amount Amount in integer cents.
      */
     public function itemsUpdate(string $payRunItemId, string $title, mixed $amount, string $submitted_date, string $order_id, string $company_team_member_id, string $confirm): \Envesko\Aryeo\Result
