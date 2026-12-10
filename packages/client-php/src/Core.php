@@ -95,15 +95,7 @@ final class Core
 
         [$query, $clientSide] = $this->buildQuery($operationId, $descriptor, $rest);
 
-        $body = null;
-        if ('GET' !== $descriptor['method'] && isset($descriptor['body'])) {
-            $body = [];
-            foreach ($descriptor['body'] as $key) {
-                if (isset($rest[$key]) || ($orderItemWrite && array_key_exists($key, $rest))) {
-                    $body[$key] = $rest[$key];
-                }
-            }
-        }
+        $body = self::requestBody($descriptor, $rest, $orderItemWrite);
 
         if ([] === $clientSide) {
             $data = $this->request(
@@ -139,15 +131,20 @@ final class Core
             && 1 === preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $value);
     }
 
-    private static function validateOrderItemWrite(string $operationId, array $descriptor, array $params): void
+    private static function confirmTargetUuid(string $operationId, string $target, array $params): void
     {
-        $target = $descriptor['confirmField'];
         if (!self::isUuid($params[$target] ?? null)) {
             throw new \InvalidArgumentException($target.' must be one UUID string.');
         }
         if ($params['confirm'] !== $params[$target]) {
             throw new ConfirmationRequiredException($operationId, $target);
         }
+    }
+
+    private static function validateOrderItemWrite(string $operationId, array $descriptor, array $params): void
+    {
+        $target = $descriptor['confirmField'];
+        self::confirmTargetUuid($operationId, $target, $params);
         $rules = $descriptor['bodyRules'] ?? [];
         $unknown = array_diff_key($params, $rules, [$target => true, 'confirm' => true]);
         if ([] !== $unknown) {
@@ -158,47 +155,51 @@ final class Core
             throw new \InvalidArgumentException('Supply at least one order item field to update.');
         }
         foreach ($rules as $field => $rule) {
-            if (!array_key_exists($field, $body)) {
-                if ($rule['required'] ?? false) {
-                    throw new \InvalidArgumentException($field.' is required.');
-                }
-                continue;
-            }
-            $value = $body[$field];
-            if (null === $value && ($rule['nullable'] ?? false)) {
-                continue;
-            }
-            $valid = match ($rule['type']) {
-                'uuid' => self::isUuid($value),
-                'integer', 'money' => \is_int($value) && $value >= $rule['min'] && $value <= ($rule['max'] ?? PHP_INT_MAX),
-                'string' => \is_string($value) && mb_strlen($value, 'UTF-8') <= ($rule['maxLength'] ?? PHP_INT_MAX),
-                default => false,
-            };
-            if (!$valid) {
-                throw new \InvalidArgumentException('Invalid order item field: '.$field);
-            }
+            self::validateOrderItemField($field, $rule, $body);
         }
         if (isset($descriptor['bodyAlternatives'])) {
-            $supplied = array_filter($body, static fn ($v) => null !== $v && (!\is_string($v) || '' !== trim($v)));
-            foreach ($descriptor['bodyAlternatives'] as $alternative) {
-                if ([] === array_diff($alternative, array_keys($supplied))) {
-                    return;
-                }
-            }
-            throw new \InvalidArgumentException('Supply a product variant or a custom title, subtitle, description and unit price.');
+            self::validateItemAlternatives($descriptor['bodyAlternatives'], $body);
         }
+    }
+
+    private static function validateOrderItemField(string $field, array $rule, array $body): void
+    {
+        if (!array_key_exists($field, $body)) {
+            if ($rule['required'] ?? false) {
+                throw new \InvalidArgumentException($field.' is required.');
+            }
+            return;
+        }
+        $value = $body[$field];
+        if (null === $value && ($rule['nullable'] ?? false)) {
+            return;
+        }
+        $valid = match ($rule['type']) {
+            'uuid' => self::isUuid($value),
+            'integer', 'money' => \is_int($value) && $value >= $rule['min'] && $value <= ($rule['max'] ?? PHP_INT_MAX),
+            'string' => \is_string($value) && mb_strlen($value, 'UTF-8') <= ($rule['maxLength'] ?? PHP_INT_MAX),
+            default => false,
+        };
+        if (!$valid) {
+            throw new \InvalidArgumentException('Invalid order item field: '.$field);
+        }
+    }
+
+    private static function validateItemAlternatives(array $alternatives, array $body): void
+    {
+        $supplied = array_keys(array_filter($body, static fn ($v) => null !== $v && (!\is_string($v) || '' !== trim($v))));
+        foreach ($alternatives as $alternative) {
+            if ([] === array_diff($alternative, $supplied)) {
+                return;
+            }
+        }
+        throw new \InvalidArgumentException('Supply a product variant or a custom title, subtitle, description and unit price.');
     }
 
     /** @param array<string, mixed> $params */
     private static function validatePayrollItemWrite(string $operationId, array $params): void
     {
-        $itemId = $params['payRunItemId'] ?? null;
-        if (!self::isUuid($itemId)) {
-            throw new \InvalidArgumentException('payRunItemId must be one UUID string.');
-        }
-        if ($params['confirm'] !== $itemId) {
-            throw new ConfirmationRequiredException($operationId, 'payRunItemId');
-        }
+        self::confirmTargetUuid($operationId, 'payRunItemId', $params);
         if ('payroll.items.delete' === $operationId) {
             return;
         }
@@ -398,6 +399,20 @@ final class Core
         return preg_match('/^\d{4}-\d{2}-\d{2}([T ]|$)/', $value) ? $value : mb_strtolower($value);
     }
 
+    private static function requestBody(array $descriptor, array $params, bool $preserveNull): ?array
+    {
+        if ('GET' === $descriptor['method'] || !isset($descriptor['body'])) {
+            return null;
+        }
+        $body = [];
+        foreach ($descriptor['body'] as $field) {
+            if (array_key_exists($field, $params)) {
+                $body[$field] = $params[$field];
+            }
+        }
+        return $preserveNull ? $body : array_filter($body, static fn ($value) => null !== $value);
+    }
+
     /** @param array<string, string> $query */
     private function request(
         string $method,
@@ -466,31 +481,43 @@ final class Core
     private static function confirmedItemResult(array $response, string $method, string $path, string $targetId, ?array $sent): array
     {
         ['status' => $status, 'body' => $body] = $response;
-        if ('DELETE' === $method && 204 === $status && '' === $body) {
+        $expectedStatus = ['DELETE' => 204, 'PUT' => 200, 'POST' => 201][$method] ?? null;
+        if ($expectedStatus !== $status) {
+            throw HttpException::forItemWriteFailure($status, $path, $body, self::fieldErrors($body));
+        }
+        if ('DELETE' === $method && '' === $body) {
             return [];
         }
-        if (('PUT' === $method && 200 === $status) || ('POST' === $method && 201 === $status)) {
-            $decoded = json_decode($body, true);
-            $id = $decoded['data']['id'] ?? null;
-            $validId = 'POST' === $method ? self::isUuid($id) : $targetId === $id;
-            if ($validId && 'success' === ($decoded['status'] ?? null)) {
-                foreach (['amount', 'quantity', 'unit_price_amount'] as $field) {
-                    if (isset($sent[$field]) && $sent[$field] !== ($decoded['data'][$field] ?? null)) {
-                        throw HttpException::forItemWriteFailure($status, $path, $body);
-                    }
-                }
-                if (str_starts_with($path, '/order-items')) {
-                    foreach (['title', 'subtitle', 'description', 'duration'] as $field) {
-                        if (array_key_exists($field, $sent) && array_key_exists($field, $decoded['data'])
-                            && $sent[$field] !== $decoded['data'][$field]) {
-                            throw HttpException::forItemWriteFailure($status, $path, $body);
-                        }
-                    }
-                }
-                return $decoded;
+        $decoded = json_decode($body, true);
+        $id = $decoded['data']['id'] ?? null;
+        $validId = match ($method) {
+            'POST' => self::isUuid($id),
+            'PUT' => $targetId === $id,
+            default => false,
+        };
+        if (!$validId || 'success' !== ($decoded['status'] ?? null)) {
+            throw HttpException::forItemWriteFailure($status, $path, $body, self::fieldErrors($body));
+        }
+        if (!self::matchesItemWrite($path, $sent, $decoded['data'])) {
+            throw HttpException::forItemWriteFailure($status, $path, $body);
+        }
+        return $decoded;
+    }
+
+    private static function matchesItemWrite(string $path, array $sent, array $received): bool
+    {
+        $expected = array_intersect_key($sent, array_flip(['amount', 'quantity', 'unit_price_amount']));
+        if (str_starts_with($path, '/order-items')) {
+            // Some item representations omit optional fields. Compare them when returned.
+            $optional = array_flip(['title', 'subtitle', 'description', 'duration']);
+            $expected += array_intersect_key($sent, $received, $optional);
+        }
+        foreach ($expected as $field => $value) {
+            if ($value !== ($received[$field] ?? null)) {
+                return false;
             }
         }
-        throw HttpException::forItemWriteFailure($status, $path, $body, self::fieldErrors($body));
+        return true;
     }
 
     /**
