@@ -42,6 +42,18 @@ Anything that changes data requires you to echo an identifier off the target rec
 await aryeo.orders.tags.add({ orderId, tagId, confirm: String(order.number) });
 ```
 
+## Order line items
+
+The target for creation is the parent order. A catalogue item takes a `product_variant_id`. A custom item takes `title`, `subtitle`, `description` and `unit_price_amount` in integer cents.
+
+```ts
+await aryeo.orderItems.create({ order_id: orderId, product_variant_id: variantId, confirm: orderId });
+await aryeo.orderItems.update({ orderItemId: itemId, quantity: 3, confirm: itemId });
+await aryeo.orderItems.delete({ orderItemId: itemId, confirm: itemId });
+```
+
+Get the item ID from `orders.get({ orderId, include: ["items"] })`. If a write raises `AryeoOrderItemWriteOutcomeError`, read the order again before retrying. An additional create request can add a second line.
+
 ## Contractor pay-run items
 
 To change the amount on an outstanding item, list the order's payroll with `orderIds: [orderId]` and `include: ["order", "company_team_member"]`. Pass the selected item's ID, its existing fields and the revised amount in integer cents.

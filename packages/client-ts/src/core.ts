@@ -7,7 +7,7 @@ import {
   AryeoConfirmationError,
   AryeoUnavailableOperationError,
 } from "./errors.js";
-import { buildPath, buildQuery } from "./query.js";
+import { buildPath, buildQuery, isUuid } from "./query.js";
 import { Transport, type TransportOptions } from "./transport.js";
 import {
   BASE_URL,
@@ -89,16 +89,23 @@ export class AryeoCore {
       throw new AryeoUnavailableOperationError(operationId, descriptor.availability);
     }
 
+    const orderItemWrite = descriptor.mutates && operationId.startsWith("orderItems.");
     if (descriptor.mutates) {
       const field = descriptor.confirmField ?? "identifier";
       const confirmation = params["confirm"];
       if (typeof confirmation !== "string" || confirmation.length === 0 ||
-          (descriptor.path.includes(`{${field}}`) && confirmation !== params[field])) {
+          ((descriptor.confirmInBody || descriptor.path.includes(`{${field}}`)) && confirmation !== params[field])) {
         throw new AryeoConfirmationError(operationId, field);
       }
-      if (field === "payRunItemId" && !isUuid(params[field])) {
-        throw new AryeoError("payRunItemId must be one UUID string");
+      if (["payRunItemId", "orderItemId", "order_id"].includes(field) && !isUuid(params[field])) {
+        throw new AryeoError(`${field} must be one UUID string`);
       }
+    }
+
+    if (orderItemWrite) {
+      const allowed = new Set(["confirm", descriptor.confirmField, ...(descriptor.body ?? [])]);
+      const unknown = Object.keys(params).find((key) => !allowed.has(key));
+      if (unknown !== undefined) throw new AryeoError(`Unsupported order item field: ${unknown}`);
     }
 
     const { path, used } = buildPath(descriptor.path, params);
@@ -116,6 +123,7 @@ export class AryeoCore {
       for (const key of descriptor.body) {
         if (rest[key] !== undefined) body[key] = rest[key];
       }
+      if (descriptor.writeFields) validateWriteBody(descriptor, body);
       if (operationId === "payroll.items.update") validatePayrollUpdate(body);
     }
 
@@ -124,6 +132,7 @@ export class AryeoCore {
         method: descriptor.method,
         path,
         query,
+        ...(orderItemWrite ? { orderItemTarget: params["confirm"] as string } : {}),
         ...(descriptor.confirmField === "payRunItemId" ? { payRunItemId: params["payRunItemId"] as string } : {}),
         ...(body ? { body } : {}),
       });
@@ -202,8 +211,26 @@ export class AryeoCore {
   }
 }
 
-function isUuid(value: unknown): boolean {
-  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+function validateWriteBody(descriptor: OperationDescriptor, body: Record<string, unknown>): void {
+  if (Object.keys(body).length === 0) throw new AryeoError("Supply at least one writable order item field.");
+  for (const [key, spec] of Object.entries(descriptor.writeFields!)) {
+    const value = body[key];
+    if ((value === undefined && !spec.required) || (value === null && spec.nullable)) continue;
+    if (spec.type === "uuid" && !isUuid(value)) throw new AryeoError(`${key} must be one UUID string`);
+    if (spec.type === "string" && (typeof value !== "string" || (spec.maxLength !== undefined && [...value].length > spec.maxLength))) {
+      throw new AryeoError(`${key} must be a string of at most ${spec.maxLength} characters`);
+    }
+    if (spec.type === "integer" && (typeof value !== "number" || !Number.isSafeInteger(value)
+        || value < (spec.min ?? 0) || (spec.max !== undefined && value > spec.max))) {
+      throw new AryeoError(`${key} must be an integer of at least ${spec.min ?? 0}${spec.max === undefined ? "" : ` and at most ${spec.max}`}`);
+    }
+  }
+  if (descriptor.bodyAlternatives && !descriptor.bodyAlternatives.some((keys) => keys.every((key) => {
+    const value = body[key];
+    return value != null && (typeof value !== "string" || value.trim().length > 0);
+  }))) {
+    throw new AryeoError("Supply " + descriptor.bodyAlternatives.map((keys) => keys.join(", ")).join(" or ") + ".");
+  }
 }
 
 function validatePayrollUpdate(body: Record<string, unknown>): void {

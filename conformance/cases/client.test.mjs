@@ -471,3 +471,63 @@ describe("credentials", () => {
     assert.equal(calls[0].headers["Authorization"], "Bearer test-key");
   });
 });
+
+describe("order line item writes", () => {
+  const order = "00000000-0000-7000-8000-000000000001";
+  const id = "00000000-0000-7000-8000-000000000002";
+  const variant = "00000000-0000-7000-8000-000000000003";
+  const target = { orderItemId: id, confirm: id };
+  const parent = { order_id: order, confirm: order };
+  const custom = { title: "Print", subtitle: "Large", description: "Custom print", unit_price_amount: 200 };
+  const success = (fields) => ({ status: "success", data: { id, ...fields } });
+
+  it("serializes custom and catalogue additions, a partial edit and a bodyless deletion", async () => {
+    const edit = { quantity: 3, appointment_id: null };
+    const { aryeo, calls } = client([
+      { status: 201, body: success(custom) }, { status: 201, body: success({}) },
+      { body: success(edit) }, { status: 204 },
+    ]);
+    await aryeo.orderItems.create({ ...parent, ...custom });
+    await aryeo.orderItems.create({ ...parent, product_variant_id: variant });
+    const changed = await aryeo.orderItems.update({ ...target, ...edit });
+    assert.equal(changed.data.data.id, id);
+    assert.deepEqual((await aryeo.orderItems.delete(target)).data, {});
+    assert.deepEqual(calls.map(({ method, url, body }) => [method, url.pathname + url.search, body]), [
+      ["POST", "/v1/order-items", { order_id: order, ...custom }],
+      ["POST", "/v1/order-items", { order_id: order, product_variant_id: variant }],
+      ["PUT", `/v1/order-items/${id}`, edit],
+      ["DELETE", `/v1/order-items/${id}`, undefined],
+    ]);
+  });
+
+  it("refuses a wrong target, an incomplete custom item and unusable edits before sending", async () => {
+    const { aryeo, calls } = client([]);
+    for (const [op, args] of [
+      ["create", { ...parent, ...custom, confirm: id }], ["create", { ...parent, title: "Print" }],
+      ["update", { ...target, quantity: 2, confirm: order }], ["update", target],
+      ["update", { ...target, unit_price_amount: 10.5 }], ["update", { ...target, quantity: 0 }],
+      ["update", { ...target, duration: 1441 }], ["update", { ...target, subtitle: "x".repeat(256) }],
+      ["create", { ...parent, ...custom, subtitle: "" }],
+      ["update", { ...target, quantity: 2, unit_price_ammount: 300 }], ["delete", { ...target, order_id: order }],
+      ["delete", { orderItemId: "bad", confirm: "bad" }], ["delete", { ...target, confirm: order }],
+    ]) {
+      await assert.rejects(() => aryeo.orderItems[op](args), AryeoError);
+    }
+    assert.equal(calls.length, 0);
+  });
+
+  it("reconciles ambiguous writes without replaying them", async () => {
+    for (const [op, args, reply] of [
+      ["create", { ...parent, ...custom }, { status: 503 }],
+      ["create", { ...parent, ...custom }, { status: 201, body: success({ unit_price_amount: 1 }) }],
+      ["update", { ...target, quantity: 2 }, { body: success({ id: order, quantity: 2 }) }],
+      ["update", { ...target, title: "Revised" }, { body: success({ title: "Old" }) }],
+      ["delete", target, { status: 200 }],
+    ]) {
+      const { aryeo, calls } = client([reply]);
+      await assert.rejects(() => aryeo.orderItems[op](args), (err) =>
+        err.name === "AryeoOrderItemWriteOutcomeError" && err.retryable === false && err.targetId === args.confirm);
+      assert.equal(calls.length, 1);
+    }
+  });
+});

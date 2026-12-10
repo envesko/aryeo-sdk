@@ -177,14 +177,14 @@ ksort($fields);
 check('PUT sends exactly the five writable fields with integer cents', $fields === $putBody);
 check('the update returns the original item ID and its revised amount', $updated === $result->data);
 
-$weakUpdate = require __DIR__.'/php-weak-caller.php';
+$weakCall = require __DIR__.'/php-weak-caller.php';
 $centResponse = ['status' => 'success', 'data' => ['id' => $itemId, 'amount' => 5922]];
 $aryeo = makeClient([], $seen, ['status' => 200, 'body' => json_encode($centResponse, JSON_THROW_ON_ERROR)]);
 $fractionalAmount = array_replace($write + $fields, ['amount' => 59.22]);
 check('a weak PHP caller cannot truncate fractional cents into a payout', throws(
-    static fn () => $weakUpdate($aryeo, $fractionalAmount), InvalidArgumentException::class));
+    static fn () => $weakCall($aryeo->payroll()->itemsUpdate(...), $fractionalAmount), InvalidArgumentException::class));
 check('fractional cents from a weak caller never reach the API', [] === $seen);
-$weakUpdate($aryeo, array_replace($write + $fields, ['amount' => 5922]));
+$weakCall($aryeo->payroll()->itemsUpdate(...), array_replace($write + $fields, ['amount' => 5922]));
 $lastRequest = $seen[array_key_last($seen)];
 check('a weak PHP caller can submit integer cents', 5922 === json_decode($lastRequest['payload'], true, 512, JSON_THROW_ON_ERROR)['amount']);
 
@@ -272,6 +272,78 @@ try {
 } finally {
     fclose($pipes[1]);
     check('loopback server received all three payroll requests', 0 === proc_close($server));
+}
+
+echo "\norder line items\n";
+$orderId = 'aaaaaaaa-1111-7222-8333-000000000001';
+$itemId = 'aaaaaaaa-1111-7222-8333-000000000002';
+$variantId = 'aaaaaaaa-1111-7222-8333-000000000003';
+$create = ['order_id' => $orderId, 'confirm' => $orderId];
+$edit = ['orderItemId' => $itemId, 'confirm' => $itemId];
+$custom = ['title' => 'Print', 'subtitle' => 'Test', 'description' => 'Test print', 'unit_price_amount' => 0, 'quantity' => 2, 'duration' => null];
+$record = ['status' => 'success', 'data' => ['id' => $itemId, 'unit_price_amount' => 0, 'quantity' => 2]];
+$orderItemUrl = 'https://api.aryeo.com/v1/order-items';
+$aryeo = makeClient([], $seen, ['status' => 201, 'body' => json_encode($record, JSON_THROW_ON_ERROR)]);
+foreach ([$custom, ['product_variant_id' => $variantId]] as $body) {
+    $result = $aryeo->orderItems()->create(...($create + $body));
+    $req = $seen[array_key_last($seen)];
+    $payload = json_decode($req['payload'], true, 512, JSON_THROW_ON_ERROR);
+    $expected = ['order_id' => $orderId] + $body;
+    ksort($expected);
+    ksort($payload);
+    check('creates a custom or catalog item with the exact body', 'POST' === $req['method'] && $orderItemUrl === $req['url'] &&
+        $expected === $payload && $record === $result->data);
+}
+$aryeo = makeClient([], $seen, ['status' => 200, 'body' => json_encode($record, JSON_THROW_ON_ERROR)]);
+$result = $aryeo->orderItems()->update(...($edit + ['appointment_id' => null]));
+check('partial edit sends explicit null and omits all other fields', 'PUT' === $seen[0]['method'] &&
+    $orderItemUrl.'/'.$itemId === $seen[0]['url'] && '{"appointment_id":null}' === $seen[0]['payload'] && $record === $result->data);
+$aryeo = makeClient([], $seen, ['status' => 204, 'body' => '']);
+$result = $aryeo->orderItems()->delete(...$edit);
+check('deletes only the addressed item with no body', 'DELETE' === $seen[0]['method'] &&
+    $orderItemUrl.'/'.$itemId === $seen[0]['url'] && null === $seen[0]['payload'] && [] === $result->data);
+
+$aryeo = makeClient([], $seen);
+foreach ([
+    ['create', $create + ['title' => 'Custom']],
+    ['create', ['order_id' => $orderId, 'confirm' => $itemId] + $custom],
+    ['update', $edit],
+    ['create', $create + array_merge($custom, ['title' => '   '])],
+    ['update', $edit + ['title' => str_repeat('a', 256)]],
+    ['update', $edit + ['duration' => 1441]],
+    ['update', $edit + ['quantity' => null]],
+    ['update', $edit + ['quantity' => 0]],
+    ['update', $edit + ['duration' => -1]],
+    ['update', $edit + ['product_variant_id' => 'bad']],
+    ['update', ['orderItemId' => $itemId, 'confirm' => $orderId, 'quantity' => 1]],
+    ['delete', ['orderItemId' => 'bad', 'confirm' => 'bad']],
+    ['delete', ['orderItemId' => $itemId, 'confirm' => $orderId]],
+] as [$method, $params]) {
+    check('invalid or unconfirmed order item '.$method.' is rejected', throws(
+        static fn () => $aryeo->core()->call('orderItems.'.$method, $params),
+        ($params['confirm'] === ($params['orderItemId'] ?? $params['order_id'])) ? InvalidArgumentException::class : ConfirmationRequiredException::class));
+}
+foreach (['unit_price_amount' => 1.5, 'quantity' => '2', 'duration' => true] as $field => $value) {
+    check('a weak PHP caller cannot coerce '.$field, throws(
+        static fn () => $weakCall($aryeo->orderItems()->update(...), $edit + [$field => $value]), InvalidArgumentException::class));
+}
+check('invalid order item writes never reach the API', [] === $seen);
+
+foreach ([
+    ['create', $create + $custom, 503, ''],
+    ['create', $create + $custom, 201, '{"status":"success","data":{"id":"bad"}}'],
+    ['update', $edit + ['quantity' => 4], 200, json_encode($record, JSON_THROW_ON_ERROR)],
+    ['update', $edit + ['duration' => 25], 200, json_encode(['status' => 'success', 'data' => ['id' => $itemId, 'duration' => 15]], JSON_THROW_ON_ERROR)],
+    ['delete', $edit, 200, '{}'],
+] as [$method, $params, $status, $body]) {
+    $aryeo = makeClient([], $seen, ['status' => $status, 'body' => $body]);
+    try {
+        $aryeo->orderItems()->$method(...$params);
+        check('unconfirmed order item response is reported', false);
+    } catch (HttpException $error) {
+        check('unconfirmed '.$method.' requires reconciliation and was attempted once', $error->outcomeUnknown && !$error->isRetryable() &&
+            str_contains($error->getMessage(), 'order item') && 1 === count($seen));
+    }
 }
 
 echo "\ncredentials\n";

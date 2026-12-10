@@ -100,6 +100,30 @@ function docFor(op, id) {
   return `/**\n${lines.map((l) => (l ? ` * ${l}` : " *")).join("\n")}\n */\n`;
 }
 
+function parameterType(field) {
+  const type = field.enum ? union(field.enum) : TS_TYPE[field.type] ?? "string";
+  return field.nullable ? `${type} | null` : type;
+}
+
+function parameterFields(params) {
+  return Object.entries(params ?? {}).map(([name, spec]) =>
+    `  ${name}${spec.required ? "" : "?"}: ${parameterType(spec)};`,
+  );
+}
+
+function parameterDeclaration(id, op, fields) {
+  const name = pascal(id) + "Params";
+  const shape = `{\n${fields.join("\n")}\n}`;
+  const groups = op.bodyAlternatives ?? (op.requireBody ? Object.keys(op.body).map((key) => [key]) : []);
+  if (!groups.length) return `${docFor(op, id)}export interface ${name} ${shape}\n`;
+
+  const alternatives = groups.map((keys) => {
+    const members = keys.map((key) => `${key}: ${parameterType(op.body[key])}`);
+    return `{ ${members.join("; ")} }`;
+  });
+  return `${docFor(op, id)}export type ${name} = ${shape} & (\n  ${alternatives.join(" |\n  ")}\n);\n`;
+}
+
 function emitTypes(manifest) {
   const out = [HEADER];
   out.push(`export type Generation = ${JSON.stringify(manifest.generation)};\n`);
@@ -124,12 +148,7 @@ function emitTypes(manifest) {
       const clientSide = f.state === "ignored" ? "  /** Applied by the client; the API does not filter on this. */\n" : "";
       fields.push(`${clientSide}  ${fname}${optional}: ${filterType(f)};`);
     }
-    for (const [pname, p] of Object.entries(op.params ?? {})) {
-      fields.push(`  ${pname}${p.required ? "" : "?"}: ${p.enum ? union(p.enum) : TS_TYPE[p.type] ?? "string"};`);
-    }
-    for (const [bname, b] of Object.entries(op.body ?? {})) {
-      fields.push(`  ${bname}${b.required ? "" : "?"}: ${b.enum ? union(b.enum) : TS_TYPE[b.type] ?? "string"};`);
-    }
+    fields.push(...parameterFields(op.params), ...parameterFields(op.body));
     if (op.includes && op.includes.length > 0) fields.push(`  include?: ${T}Include[];`);
     if (op.sorts && op.sorts.length > 0) fields.push(`  sort?: ${T}Sort;`);
     if (op.paginated) {
@@ -142,7 +161,7 @@ function emitTypes(manifest) {
       );
     }
 
-    out.push(`${docFor(op, id)}export interface ${T}Params {\n${fields.join("\n")}\n}\n`);
+    out.push(parameterDeclaration(id, op, fields));
   }
 
   return out.join("\n");
@@ -170,6 +189,12 @@ function emitOperations(manifest) {
           method: op.method,
           availability: op.availability?.state,
           ...(op.mutates ? { mutates: true, confirmField: op.confirmation?.field } : {}),
+          ...(op.confirmation?.matchBody ? { confirmInBody: true } : {}),
+          ...(op.requireBody || op.bodyAlternatives ? {
+            writeFields: Object.fromEntries(Object.entries(op.body).map(([name, { type, required, nullable, min, max, maxLength }]) =>
+              [name, { type, required, nullable, min, max, maxLength }])),
+            ...(op.bodyAlternatives ? { bodyAlternatives: op.bodyAlternatives } : {}),
+          } : {}),
           ...(op.exercisedHere === false ? { exercisedHere: false } : {}),
           ...(op.paginated ? { paginated: true } : {}),
           ...(op.perPageMax ? { perPageMax: op.perPageMax } : {}),
@@ -203,6 +228,9 @@ export interface OperationDescriptor {
   availability: "available" | "unauthorised" | "absent" | "unverified";
   mutates?: boolean;
   confirmField?: string;
+  confirmInBody?: boolean;
+  writeFields?: Record<string, { type: string; required?: boolean; nullable?: boolean; min?: number; max?: number; maxLength?: number }>;
+  bodyAlternatives?: readonly (readonly string[])[];
   /** False when the upstream evidence came from outside this SDK. */
   exercisedHere?: boolean;
   paginated?: boolean;

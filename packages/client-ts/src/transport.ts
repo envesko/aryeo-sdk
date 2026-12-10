@@ -6,7 +6,8 @@
  * a live API key reached a log table in the codebase this SDK came from. If
  * the token never leaves this module, no call site can leak it.
  */
-import { AryeoDeletedUpstreamError, AryeoHttpError, AryeoPayrollWriteOutcomeError } from "./errors.js";
+import { isUuid } from "./query.js";
+import { AryeoDeletedUpstreamError, AryeoHttpError, AryeoPayrollWriteOutcomeError, AryeoOrderItemWriteOutcomeError } from "./errors.js";
 
 export interface TransportOptions {
   apiKey: string;
@@ -31,6 +32,7 @@ export interface RequestSpec {
   /** Set when the caller knows the record existed, so a 404 means deleted. */
   expectExisting?: boolean;
   payRunItemId?: string;
+  orderItemTarget?: string;
 }
 
 const RETRYABLE_NETWORK = new Set(["ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN"]);
@@ -68,6 +70,7 @@ export class Transport {
         const { response, text } = await this.#send(url, spec);
 
         if (response.ok) {
+          if (spec.orderItemTarget) return readOrderItemResponse<T>(spec, spec.orderItemTarget, response.status, text);
           if (spec.payRunItemId) return readPayrollResponse<T>(spec.payRunItemId, spec, response.status, text);
           return (text.length > 0 ? JSON.parse(text) : {}) as T;
         }
@@ -90,6 +93,11 @@ export class Transport {
         await this.#backoff(attempt, response, spec.path, response.status);
         continue;
       } catch (err) {
+        if (spec.orderItemTarget) {
+          if (err instanceof AryeoOrderItemWriteOutcomeError) throw err;
+          if (err instanceof AryeoHttpError && err.status !== 408 && err.status < 500) throw err;
+          throw new AryeoOrderItemWriteOutcomeError(spec.orderItemTarget, spec.method, err instanceof AryeoHttpError ? err.status : undefined);
+        }
         if (spec.payRunItemId) throw payrollWriteFailure(spec.payRunItemId, err);
         if (err instanceof AryeoDeletedUpstreamError) throw err;
         if (err instanceof AryeoHttpError && !err.retryable) throw err;
@@ -141,7 +149,7 @@ export class Transport {
       return await Promise.race([request, deadline]);
     } catch (error) {
       // Preserve a received HTTP status even if its body stream was lost.
-      if (spec.payRunItemId && received) return { response: received, text: "" };
+      if ((spec.payRunItemId || spec.orderItemTarget) && received) return { response: received, text: "" };
       throw error;
     } finally {
       clearTimeout(timer);
@@ -158,6 +166,27 @@ export class Transport {
     this.#onRetry?.({ attempt, delayMs, path, ...(status !== undefined ? { status } : {}) });
     await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
+}
+
+function readOrderItemResponse<T>(spec: RequestSpec, target: string, status: number, text: string): T {
+  if (spec.method === "DELETE" && status === 204 && text === "") return {} as T;
+  if ((spec.method === "POST" && status === 201) || (spec.method === "PUT" && status === 200)) {
+    try {
+      const payload = JSON.parse(text);
+      const id = payload?.data?.id;
+      const body = spec.body as Record<string, unknown>;
+      if (payload?.status === "success" && typeof id === "string" &&
+          (spec.method === "POST" ? isUuid(id) : id === target) &&
+          ["unit_price_amount", "quantity"].every((key) => body[key] === undefined || payload.data[key] === body[key]) &&
+          ["title", "subtitle", "description", "duration"].every((key) =>
+            body[key] === undefined || !Object.hasOwn(payload.data, key) || payload.data[key] === body[key])) {
+        return payload as T;
+      }
+    } catch {
+      // A lost or malformed acknowledgement leaves the outcome unknown.
+    }
+  }
+  throw new AryeoOrderItemWriteOutcomeError(target, spec.method, status);
 }
 
 function readPayrollResponse<T>(itemId: string, spec: RequestSpec, status: number, text: string): T {

@@ -39,7 +39,7 @@ function toolName(operationId) {
 
 function schemaFor(spec, extra = {}) {
   const type = JSON_TYPE[spec.type] ?? "string";
-  const out = { type, ...extra };
+  const out = { type: spec.nullable ? [type, "null"] : type, ...extra };
   if (spec.enum && spec.enum.length > 0) out.enum = spec.enum;
   if (spec.type === "uuid") out.description = trim(`${extra.description ?? ""} An Aryeo UUID.`);
   if (spec.type === "datetime") {
@@ -101,12 +101,14 @@ function describe(id, op) {
     const field = op.confirmation?.field;
     parts.push(
       `WRITE. ${op.confirmation?.warns ?? ""} Review the target details before acting. ` +
-        (Object.hasOwn(op.pathParams ?? {}, field)
+        (Object.hasOwn(op.pathParams ?? {}, field) || op.confirmation.matchBody
           ? `Set confirm to the exact ${field} supplied for this request.`
           : `Set confirm to the target's ${field} as an acknowledgement. ` +
             `The server checks only that it is nonempty; it does not verify the target.`),
     );
-    if (op.exercisedHere === false) {
+    if (op.exercisedHere === true && op.evidence?.source === "development") {
+      parts.push("Verified through the MCP Worker against a development account.");
+    } else if (op.exercisedHere === false) {
       parts.push(op.evidence?.source === "development"
         ? "The REST request was verified in a development account."
         : "This route is described from production usage and has not been exercised by the SDK authors.");
@@ -116,7 +118,19 @@ function describe(id, op) {
   return trim(parts.join(" "));
 }
 
-function inputSchema(op) {
+// Keep an object at the root for MCP clients that disallow top-level anyOf.
+function bodyChoiceSchema(op) {
+  const choices = (op.bodyAlternatives ?? []).map((required) => {
+    const properties = Object.fromEntries(required
+      .filter((name) => JSON_TYPE[op.body[name].type] === "string")
+      .map((name) => [name, { type: "string", pattern: "\\S" }]));
+    return { required, properties };
+  });
+  if (!choices.length) return {};
+  return choices.reduceRight((otherwise, choice) => ({ if: choice, else: otherwise }), false);
+}
+
+function inputSchema(id, op) {
   const properties = {};
   const required = [];
 
@@ -138,7 +152,11 @@ function inputSchema(op) {
     if (p.required) required.push(pname);
   }
   for (const [bname, b] of Object.entries(op.body ?? {})) {
-    properties[bname] = schemaFor(b);
+    properties[bname] = schemaFor(b, {
+      ...(b.min === undefined ? {} : { minimum: b.min }),
+      ...(b.max === undefined ? {} : { maximum: b.max }),
+      ...(b.maxLength === undefined ? {} : { maxLength: b.maxLength }),
+    });
     if (b.required) required.push(bname);
   }
   if (op.includes && op.includes.length > 0) {
@@ -157,7 +175,12 @@ function inputSchema(op) {
     required.push("confirm");
   }
 
-  return { type: "object", properties, ...(required.length > 0 ? { required } : {}) };
+  return {
+    type: "object", properties, ...(required.length > 0 ? { required } : {}),
+    ...(id.startsWith("orderItems.") && op.mutates ? { additionalProperties: false } : {}),
+    ...(op.requireBody ? { minProperties: required.length + 1 } : {}),
+    ...bodyChoiceSchema(op),
+  };
 }
 
 export async function emit(manifest) {
@@ -169,7 +192,7 @@ export async function emit(manifest) {
       name: toolName(id),
       operationId: id,
       description: describe(id, op),
-      inputSchema: inputSchema(op),
+      inputSchema: inputSchema(id, op),
       ...(op.mutates ? { mutates: true } : {}),
       ...(op.mutates && op.destructive
         ? { annotations: { readOnlyHint: false, destructiveHint: true } }

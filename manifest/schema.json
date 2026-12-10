@@ -202,6 +202,23 @@
           "type": "boolean",
           "default": true,
           "description": "False when the contract was verified outside the SDK, such as through a production integration or a direct request to a development account."
+        },
+        "bodyAlternatives": {
+          "description": "At least one of these groups of body fields must be supplied.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "requireBody": {
+          "description": "An update must contain at least one of its writable fields.",
+          "type": "boolean"
         }
       },
       "allOf": [
@@ -274,6 +291,10 @@
         "warns": {
           "type": "string",
           "description": "What the caller should be told before this runs, in terms of what the customer sees."
+        },
+        "matchBody": {
+          "type": "boolean",
+          "description": "The confirmation must equal the named request body field."
         }
       }
     },
@@ -368,6 +389,14 @@
         },
         "note": {
           "type": "string"
+        },
+        "nullable": {
+          "type": "boolean",
+          "description": "An explicit JSON null is distinct from an omitted body field."
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },

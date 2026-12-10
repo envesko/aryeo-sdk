@@ -95,8 +95,14 @@ export class AryeoClient {
       this.#core.call("orderForms.list", params),
   };
   readonly orderItems = {
+    create: (params: T.OrderItemsCreateParams): Promise<Result<unknown>> =>
+      this.#core.call("orderItems.create", params),
+    delete: (params: T.OrderItemsDeleteParams): Promise<Result<unknown>> =>
+      this.#core.call("orderItems.delete", params),
     get: (params: T.OrderItemsGetParams): Promise<Result<unknown>> =>
       this.#core.call("orderItems.get", params),
+    update: (params: T.OrderItemsUpdateParams): Promise<Result<unknown>> =>
+      this.#core.call("orderItems.update", params),
   };
   readonly orders = {
     deliver: (params: T.OrdersDeliverParams): Promise<Result<unknown>> =>
