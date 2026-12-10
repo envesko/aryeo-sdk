@@ -6,7 +6,7 @@ The SDK is built on a detailed map of the API: which parameters do what, which r
 
 You get a working integration on day one instead of week three.
 
-> Everything here is verified against enterprise Aryeo accounts carrying thousands of orders, listings and appointments. Behaviour that only shows up at volume, such as paging ceilings and filters that quietly stop narrowing, is covered because we hit it ourselves.
+> Paging limits and filter behaviour were measured on enterprise Aryeo accounts carrying thousands of orders, listings and appointments.
 
 ## Packages
 
@@ -60,6 +60,18 @@ Read the [deployment guide](packages/mcp-worker/README.md) before creating resou
 ## Coverage
 
 Aryeo is a media management platform, so orders and listings are the centre of it. Those two get the deepest treatment: every filter, every relationship, every sub-resource. Everything else hangs off them. See [docs/coverage.md](docs/coverage.md).
+
+### Contractor payroll
+
+The SDK exposes payroll item list and create operations. For updates and deletions, use the Aryeo REST routes below. They were tested on one outstanding item in a dev account with Contractor Payroll enabled. Before enablement, the same credential received HTTP 403 on both list and create.
+
+| Method on `/v1/payroll/pay-run-items/{id}` | Tested request | Response and order read-back |
+| --- | --- | --- |
+| `PUT` | Send the original `title`, `submitted_date` (YYYY-MM-DD), `order_id`, and `company_team_member_id`, plus the new `amount` in integer cents. | HTTP 200. The same item ID held the new amount. Payee, order, title, date and outstanding status were preserved. |
+| `DELETE` | Empty request body. | HTTP 204 with an empty response body. The item disappeared from the order's payroll list. |
+| `PATCH` | Amount only, `{"amount":2}`. | HTTP 401 for the tested credential. The original amount remained on the same ID. |
+
+To verify a write, call `GET /v1/payroll/pay-run-items` with `filter[order_ids][0]` set to the order ID and `include=order,company_team_member`. Match the item ID and amount after an update. After a delete, check through `meta.last_page` before treating the item as absent. The successful PUT used all five fields above. Amount-only PUT and changes to submitted items remain unverified. [Dev account test results](evidence/2026-12-10-payroll.json)
 
 ## Repository
 
