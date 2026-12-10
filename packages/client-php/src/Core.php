@@ -81,6 +81,11 @@ final class Core
             throw new ConfirmationRequiredException($operationId, $descriptor['confirmField'] ?? 'identifier');
         }
 
+        $payrollItemWrite = \in_array($operationId, ['payroll.items.update', 'payroll.items.delete'], true);
+        if ($payrollItemWrite) {
+            self::validatePayrollItemWrite($operationId, $params);
+        }
+
         [$path, $used] = $this->buildPath($descriptor['path'], $params);
         $rest = array_diff_key($params, array_flip($used));
 
@@ -103,6 +108,7 @@ final class Core
                 $query,
                 $body,
                 [] !== $used && 'GET' === $descriptor['method'],
+                $payrollItemWrite ? $params['payRunItemId'] : null,
             );
 
             return new Result($data, ['serverSideFiltered' => true]);
@@ -118,8 +124,43 @@ final class Core
             return;
         }
         $itemId = $params['item_ids'] ?? null;
-        if (!\is_string($itemId) || 1 !== preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $itemId)) {
+        if (!self::isUuid($itemId)) {
             throw new \InvalidArgumentException('item_ids must be one UUID string');
+        }
+    }
+
+    private static function isUuid(mixed $value): bool
+    {
+        return \is_string($value)
+            && 1 === preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $value);
+    }
+
+    /** @param array<string, mixed> $params */
+    private static function validatePayrollItemWrite(string $operationId, array $params): void
+    {
+        $itemId = $params['payRunItemId'] ?? null;
+        if (!self::isUuid($itemId)) {
+            throw new \InvalidArgumentException('payRunItemId must be one UUID string.');
+        }
+        if ($params['confirm'] !== $itemId) {
+            throw new ConfirmationRequiredException($operationId, 'payRunItemId');
+        }
+        if ('payroll.items.delete' === $operationId) {
+            return;
+        }
+        foreach (['order_id', 'company_team_member_id'] as $field) {
+            if (!self::isUuid($params[$field] ?? null)) {
+                throw new \InvalidArgumentException($field.' must be one UUID string.');
+            }
+        }
+        if (!\is_string($params['title'] ?? null) || '' === trim($params['title'])) {
+            throw new \InvalidArgumentException('title must be a nonempty string.');
+        }
+        if (!\is_int($params['amount'] ?? null)) {
+            throw new \InvalidArgumentException('amount must be an integer in cents.');
+        }
+        if (!\is_string($params['submitted_date'] ?? null) || 1 !== preg_match('/^\d{4}-\d{2}-\d{2}$/D', $params['submitted_date'])) {
+            throw new \InvalidArgumentException('submitted_date must use YYYY-MM-DD.');
         }
     }
 
@@ -310,22 +351,19 @@ final class Core
         array $query,
         ?array $body,
         bool $expectExisting,
+        ?string $payrollItemId = null,
     ): array {
         $url = $this->baseUrl.$path.([] !== $query ? '?'.http_build_query($query) : '');
         $payload = null !== $body ? json_encode($body, \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR) : null;
 
+        if (null !== $payrollItemId) {
+            $response = $this->sendPayrollWrite($method, $url, $payload, $path);
+            return self::confirmedPayrollResult($response, $path, $payrollItemId, $body['amount'] ?? null);
+        }
+
         $lastException = null;
-
         for ($attempt = 1; $attempt <= $this->maxAttempts; ++$attempt) {
-            $headers = [
-                'Authorization' => 'Bearer '.$this->apiKey,
-                'Accept' => 'application/json',
-            ];
-            if (null !== $payload) {
-                $headers['Content-Type'] = 'application/json';
-            }
-
-            $result = $this->send($method, $url, $headers, $payload);
+            $result = $this->send($method, $url, $payload);
             $status = $result['status'];
             $responseBody = $result['body'];
 
@@ -354,13 +392,48 @@ final class Core
         throw $lastException ?? new AryeoException('Request failed with no response.');
     }
 
+    private function sendPayrollWrite(string $method, string $url, ?string $payload, string $path): array
+    {
+        try {
+            return $this->send($method, $url, $payload);
+        } catch (HttpException $error) {
+            if ($error->outcomeUnknown) {
+                throw $error;
+            }
+            throw HttpException::forPayrollFailure($error->status, $path, $error->body, $error->fields);
+        } catch (CurlTransportException $error) {
+            throw HttpException::forPayrollFailure($error->status, $path);
+        } catch (\Exception) {
+            throw HttpException::forPayrollFailure(0, $path);
+        }
+    }
+
+    /** @param array{status:int, body:string} $response */
+    private static function confirmedPayrollResult(array $response, string $path, string $itemId, ?int $expectedAmount): array
+    {
+        ['status' => $status, 'body' => $body] = $response;
+        if (null === $expectedAmount && 204 === $status && '' === $body) {
+            return [];
+        }
+        if (null !== $expectedAmount && 200 === $status) {
+            $decoded = json_decode($body, true);
+            if ('success' === ($decoded['status'] ?? null) && $itemId === ($decoded['data']['id'] ?? null)
+                && $expectedAmount === ($decoded['data']['amount'] ?? null)) {
+                return $decoded;
+            }
+        }
+        throw HttpException::forPayrollFailure($status, $path, $body, self::fieldErrors($body));
+    }
+
     /**
-     * @param array<string, string> $headers
-     *
      * @return array{status: int, body: string}
      */
-    private function send(string $method, string $url, array $headers, ?string $payload): array
+    private function send(string $method, string $url, ?string $payload): array
     {
+        $headers = ['Authorization' => 'Bearer '.$this->apiKey, 'Accept' => 'application/json'];
+        if (null !== $payload) {
+            $headers['Content-Type'] = 'application/json';
+        }
         if (null !== $this->sender) {
             return ($this->sender)($method, $url, $headers, $payload);
         }
@@ -394,7 +467,7 @@ final class Core
         if (false === $raw) {
             // Deliberately no request detail in the message: it would carry
             // the Authorization header.
-            throw new AryeoException(\in_array($errno, self::RETRYABLE_CURL, true)
+            throw new CurlTransportException($status, \in_array($errno, self::RETRYABLE_CURL, true)
                 ? 'Aryeo transport failure, retryable.'
                 : 'Aryeo transport failure.');
         }

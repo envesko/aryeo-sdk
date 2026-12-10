@@ -53,7 +53,7 @@ records POST and the operation is callable behind the confirmation gate.
 
 **No pay run collection.** Every candidate path returns the path-not-found 404, and the `pay_run` relationship comes back empty on the accounts checked. There is nothing to build a pay run listing against. Revisit if a future account shows populated pay runs.
 
-**Single pay run item is unauthorised.** `GET /payroll/pay-run-items/{id}` returns 401 for every id, with the same credential whose collection call succeeds. Clients resolve a single item through the collection instead.
+**Single pay run item GET.** `GET /payroll/pay-run-items/{id}` returned 401 for every ID tested with a credential that could list the collection. Read back an item through the order-filtered collection. The same resource path supports PUT and DELETE on an outstanding item in a payroll-enabled dev account. [Contractor payroll](README.md#contractor-payroll)
 
 **Endpoints a standard key cannot reach.** `/blocks` and `/taxes` return 401, `/scheduling/item-groupings` returns 403, `/scheduling/assignment` returns 500. Recorded in `evidence/2026-08-29-catalogue.json`. Re-probe with a differently scoped key before concluding they are unavailable to everyone.
 

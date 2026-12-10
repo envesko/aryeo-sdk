@@ -98,13 +98,18 @@ function describe(id, op) {
   for (const quirk of op.quirks ?? []) parts.push(quirk);
 
   if (op.mutates) {
+    const field = op.confirmation?.field;
     parts.push(
       `WRITE. ${op.confirmation?.warns ?? ""} Review the target details before acting. ` +
-        `Set confirm to the target's ${op.confirmation?.field} as an acknowledgement. ` +
-        `The server checks only that it is nonempty; it does not verify the target.`,
+        (Object.hasOwn(op.pathParams ?? {}, field)
+          ? `Set confirm to the exact ${field} supplied for this request.`
+          : `Set confirm to the target's ${field} as an acknowledgement. ` +
+            `The server checks only that it is nonempty; it does not verify the target.`),
     );
     if (op.exercisedHere === false) {
-      parts.push("This route is described from production usage and has not been exercised by the SDK authors.");
+      parts.push(op.evidence?.source === "development"
+        ? "The REST request was verified in a development account."
+        : "This route is described from production usage and has not been exercised by the SDK authors.");
     }
   }
 
@@ -166,6 +171,9 @@ export async function emit(manifest) {
       description: describe(id, op),
       inputSchema: inputSchema(op),
       ...(op.mutates ? { mutates: true } : {}),
+      ...(op.mutates && op.destructive
+        ? { annotations: { readOnlyHint: false, destructiveHint: true } }
+        : {}),
     });
   }
 
@@ -176,6 +184,7 @@ export interface ToolDefinition {
   description: string;
   inputSchema: Record<string, unknown>;
   mutates?: boolean;
+  annotations?: { readOnlyHint: boolean; destructiveHint: boolean };
 }
 
 /**
