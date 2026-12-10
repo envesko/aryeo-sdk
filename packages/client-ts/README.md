@@ -52,7 +52,7 @@ await aryeo.orderItems.update({ orderItemId: itemId, quantity: 3, confirm: itemI
 await aryeo.orderItems.delete({ orderItemId: itemId, confirm: itemId });
 ```
 
-Get the item ID from `orders.get({ orderId, include: ["items"] })`. If a write raises `AryeoOrderItemWriteOutcomeError`, read the order again before retrying. An additional create request can add a second line.
+Read the order with `orders.get({ orderId, include: ["items"] })` to find the item ID for an edit or deletion. Before a create, record the order's existing item IDs. If a write raises `AryeoOrderItemWriteOutcomeError`, read the order again. Compare the new IDs and fields with your create request, or check the target ID for an edit or deletion. If concurrent changes make the outcome ambiguous, reconcile them manually before retrying.
 
 ## Contractor pay-run items
 
