@@ -84,8 +84,14 @@ jobs:
         if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.dryRun }}
         run: npm publish --workspace packages/client-ts --provenance --access public
 
-      - name: Dry run
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') || inputs.dryRun }}
+      - name: Rehearse an untagged build
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          npm pkg set "version=0.0.0-dry-run.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" --workspace packages/client-ts
+          npm publish --workspace packages/client-ts --dry-run --tag dry-run --access public
+
+      - name: Check a release tag without publishing
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && inputs.dryRun }}
         run: npm publish --workspace packages/client-ts --dry-run --access public
 
   recover:
