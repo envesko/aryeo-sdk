@@ -1,14 +1,44 @@
-# Aryeo SDK
+<h1 align="center">
+  <img src=".github/readme/envesko.svg" alt="Envesko" width="52" height="52" align="absmiddle">
+  Aryeo SDK
+</h1>
 
-Typed clients for the [Aryeo](https://www.aryeo.com) real estate media platform, for TypeScript, PHP, and AI agents over the Model Context Protocol.
+<p align="center">
+  TypeScript and PHP clients for <a href="https://www.aryeo.com">Aryeo</a>, plus a self-hosted MCP server.
+</p>
 
-The SDK is built on a detailed map of the API: which parameters do what, which relationships each endpoint will expand, how paging and rate limits behave, and where the response shapes differ from what you would expect. That map comes from sustained production use and is maintained against live accounts.
+<p align="center">
+  <a href="https://github.com/envesko/aryeo-sdk/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI on main" src="https://img.shields.io/github/actions/workflow/status/envesko/aryeo-sdk/ci.yml?branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white&amp;labelColor=303841"></a>
+  <a href="https://github.com/envesko/aryeo-sdk/actions/workflows/release.yml?query=event%3Apush"><img alt="Release workflow" src="https://img.shields.io/github/actions/workflow/status/envesko/aryeo-sdk/release.yml?event=push&amp;label=release&amp;logo=github&amp;logoColor=white&amp;labelColor=303841"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/envesko/aryeo-sdk?label=license&amp;labelColor=303841&amp;color=576679"></a>
+  <!-- Refresh the dated snapshot with node tools/refresh-clone-badge.mjs -->
+  <a href="https://docs.github.com/en/repositories/viewing-activity-and-data-for-your-repository/viewing-traffic-to-a-repository"><img alt="GitHub clones over 14 days" src=".github/readme/clones.svg"></a>
+</p>
 
-You get a working integration on day one instead of week three.
+<p align="center">
+  <a href="packages/client-ts/README.md">TypeScript</a> ·
+  <a href="packages/client-php/README.md">PHP</a> ·
+  <a href="packages/mcp-worker/README.md">MCP setup</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-> Paging limits and filter behaviour were measured on enterprise Aryeo accounts carrying thousands of orders, listings and appointments.
+## Install
+
+### TypeScript <a href="https://www.npmjs.com/package/@envesko/aryeo-client"><img align="absmiddle" alt="npm version" src="https://img.shields.io/npm/v/%40envesko/aryeo-client?logo=npm&amp;logoColor=white&amp;label=npm&amp;labelColor=303841&amp;color=C33F36"></a>&nbsp;<a href="https://www.npmjs.com/package/@envesko/aryeo-client"><img align="absmiddle" alt="Monthly npm downloads" src="https://img.shields.io/npm/dm/%40envesko/aryeo-client?label=downloads&amp;labelColor=303841&amp;color=087F76"></a>
+
+```bash
+npm install @envesko/aryeo-client
+```
+
+### PHP <a href="https://packagist.org/packages/envesko/aryeo-php"><img align="absmiddle" alt="Packagist version" src="https://img.shields.io/packagist/v/envesko/aryeo-php?logo=php&amp;logoColor=white&amp;label=Packagist&amp;labelColor=303841&amp;color=646CAC"></a>&nbsp;<a href="https://packagist.org/packages/envesko/aryeo-php"><img align="absmiddle" alt="Monthly Packagist downloads" src="https://img.shields.io/packagist/dm/envesko/aryeo-php?label=downloads&amp;labelColor=303841&amp;color=087F76"></a>
+
+```bash
+composer require envesko/aryeo-php
+```
 
 ## Packages
+
+The clients share a map of Aryeo's parameters, relationships, paging limits and response formats. We measured paging and filter behaviour on enterprise accounts with thousands of orders, listings and appointments.
 
 | Package | What it is |
 |---|---|
@@ -18,10 +48,6 @@ You get a working integration on day one instead of week three.
 | `@envesko/aryeo-manifest` | The API description the other three are generated from. Useful on its own if you are writing a client in a language we do not ship yet. |
 
 ## Get started
-
-```bash
-npm i @envesko/aryeo-client
-```
 
 ```ts
 const aryeo = createClient({ apiKey });
