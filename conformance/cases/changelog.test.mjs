@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const checker = fileURLToPath(new URL("../../tools/check-changelog.mjs", import.meta.url));
+const current = "## [0.3.0] - 2026-12-10\n\n### Added\n\n- Edit order line items.";
+const previous = "## [0.2.0] - 2026-12-10\n\n- Update contractor payouts.";
+const history = `# Changelog\n\n## Unreleased\n\n${current}\n\n${previous}\n`;
+
+function check(t, markdown, tag = "v0.3.0") {
+  const cwd = mkdtempSync(join(tmpdir(), "aryeo-changelog-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  writeFileSync(join(cwd, "CHANGELOG.md"), markdown);
+  const result = spawnSync(process.execPath, [checker, tag], { cwd, encoding: "utf8" });
+  if (result.error) throw result.error;
+  return result;
+}
+
+describe("release changelog", () => {
+  it("accepts two releases on the same date with an empty Unreleased section", t => {
+    const result = check(t, history.replaceAll("\n", "\r\n"));
+    assert.equal(result.status, 0, result.stderr);
+  });
+
+  it("rejects notes left under Unreleased even when the tag has a section", t => {
+    const result = check(t, history.replace("## Unreleased", "## Unreleased\n\n- Delete order items."));
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /leave ## Unreleased empty/);
+  });
+
+  it("requires the exact tag in the first release heading", t => {
+    for (const tag of ["v0.4.0", "v0.2.0", "v0.3.0-rc.1"]) {
+      const result = check(t, history, tag);
+      assert.equal(result.status, 1);
+      assert.ok(result.stderr.includes(tag), result.stderr);
+    }
+  });
+
+  const draft = "<!-- - planned -->\n\n- TBD\n\n```md\n- example\n```";
+  for (const [problem, markdown, message] of [
+    ["duplicate version", history + current, /Duplicate release/],
+    ["invalid date", history.replace("2026-12-10", "2026-02-30"), /Invalid date/],
+    ["placeholder notes", history.replace("- Edit order line items.", draft), /at least one release note/],
+  ]) {
+    it(`rejects a release with ${problem}`, t => {
+      const result = check(t, markdown);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, message);
+    });
+  }
+});
