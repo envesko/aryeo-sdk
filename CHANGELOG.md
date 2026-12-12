@@ -1,21 +1,43 @@
 # Changelog
 
-Notable changes to the published packages. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
-
-The three version axes are described in [docs/versioning.md](docs/versioning.md). In short: a new Aryeo API generation landing is a **minor** release, because the surface you call does not change. Only removing something from the public surface is a major.
+Release notes for the TypeScript and PHP clients and the self-hosted MCP Worker.
+We follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [semantic versioning](https://semver.org/spec/v2.0.0.html).
+Support for a new Aryeo API generation is a minor release when the existing client interface stays compatible.
 
 ## Unreleased
 
+## [0.3.0] - 2026-12-10
+
 ### Added
 
-- Order line-item creation, partial updates and deletion in the TypeScript client, PHP client and MCP tools. Each write checks the target ID. Prices use integer cents.
+- Create, partially update and delete order line items in TypeScript, PHP and MCP. Confirm the parent order ID when adding an item and the item ID when editing or deleting it.
+- Add a catalogue item by product variant ID or supply a custom title, subtitle, description and unit price in integer cents.
 
-- TypeScript, PHP and MCP operations to update an outstanding contractor pay-run item in place with `PUT` or remove it with `DELETE`. Both calls take the target item ID as confirmation.
+### Changed
 
-- The capability manifest: 36 operations across orders, listings, appointments, scheduling, the customer directory, the catalogue, tags, tasks and payroll, with 44 filters recorded as honoured, ignored or rejected.
-- Committed evidence for every measured claim, scrubbed of identifiers and customer data.
-- A manifest validator that refuses a measured claim citing no evidence, a mutating operation with no confirmation contract, and an honoured array filter that does not record its array form.
-- A credential scanner over `evidence/`, with a self-test so the heuristic cannot quietly rot.
-- Public repository files: security policy, code of conduct, issue and pull request templates, dependency updates and ownership.
+- Building the SDK and Worker from source now requires Node.js 22.12.0 or later.
 
-Nothing is published yet. There is no client to install until the emitters land.
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- Update or delete an outstanding contractor pay-run item in TypeScript, PHP and MCP. Both operations require the item ID as confirmation.
+- List scheduling groups for a single order item.
+- Configure additional OAuth callback hosts for the MCP Worker. The default list includes ChatGPT.
+
+### Changed
+
+- The TypeScript client retries safe reads only. Both clients flag uncertain payroll updates and deletions so callers can check the order's payroll before retrying.
+
+## [0.1.0] - 2026-08-29
+
+### Added
+
+- Published the first TypeScript and PHP clients and provided a self-hosted MCP Worker with OAuth.
+- Generated the clients and 39 callable MCP tools from a shared Aryeo v1 manifest. The manifest documented 42 operations and 44 filters, including unavailable operations and ignored filters.
+- Added confirmation checks for writes, a manifest validator, conformance tests and a credential scanner for the scrubbed API evidence.
+- Added a security policy, code of conduct, issue and pull request templates, dependency updates and code ownership rules.
+
+[0.3.0]: https://github.com/envesko/aryeo-sdk/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/envesko/aryeo-sdk/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/envesko/aryeo-sdk/tree/v0.1.0
