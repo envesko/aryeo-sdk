@@ -69,6 +69,24 @@ describe("release changelog", () => {
     }
   });
 
+  it("keeps escaped comment openers visible in release notes", t => {
+    for (const note of [
+      String.raw`- Fix rendering of \<!-- in descriptions.`,
+      String.raw`- Preserve \\\<!-- with a literal backslash.`,
+    ]) {
+      const result = check(t, history.replace("- Edit order line items.", note));
+      assert.equal(result.status, 0, result.stderr);
+    }
+  });
+
+  it("still rejects real unclosed comments after escaped punctuation", t => {
+    for (const note of [String.raw`- Show \\<!-- draft`, "- Show \\`<!-- draft`"]) {
+      const result = check(t, history.replace("- Edit order line items.", note));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /unclosed HTML comment/i);
+    }
+  });
+
   it("still rejects a real unclosed comment after inline code", t => {
     const result = check(t, history.replace("- Edit", "- Document `<!--` markers. <!--\n- Edit"));
     assert.equal(result.status, 1);

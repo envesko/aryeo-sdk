@@ -54,11 +54,13 @@ function tokenEnd(markdown, match, afterCode) {
 function* hiddenRanges(markdown) {
   const fenceStart = /^ {0,3}(?<fence>`{3,}(?=[^`\n]*$)|~{3,})[^\n]*/;
   const indentStart = /^(?<indent> {4}| {0,3}\t)/;
-  const inline = /(?<ticks>`+)|<!--.*?-->|<!--/;
+  // Consume backslashes in pairs. A single remaining backslash escapes the marker.
+  const inline = /(?<escape>\\[\\<`])|(?<ticks>`+)|<!--.*?-->|<!--/;
   const tokens = new RegExp([fenceStart.source, indentStart.source, inline.source].join("|"), "gms");
   let afterCode = 0;
   let match;
   while ((match = tokens.exec(markdown))) {
+    if (match.groups.escape) continue;
     const end = tokenEnd(markdown, match, afterCode);
     if (end === null) continue; // The indentation continues the release note.
     tokens.lastIndex = end;
