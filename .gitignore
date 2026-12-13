@@ -13,3 +13,4 @@ Thumbs.db
 coverage/
 .wrangler/
 composer.lock
+/BLOCKERS.md
