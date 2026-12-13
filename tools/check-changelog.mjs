@@ -31,42 +31,53 @@ function spanEnd(markdown, from, opening) {
   return from; // Unmatched backticks are literal text.
 }
 
-function startsBlock(markdown, index) {
+function indentedCodeEnd(markdown, index, afterCode) {
   // Indentation alone cannot interrupt a wrapped release note.
-  const previous = markdown.slice(markdown.lastIndexOf("\n", index - 2) + 1, index - 1);
-  return !previous.trim() || /^ {0,3}(?:#{1,6}(?:[ \t]|$)|<!--)/.test(previous);
+  if (index !== afterCode) {
+    const previous = markdown.slice(markdown.lastIndexOf("\n", index - 2) + 1, index - 1);
+    if (previous.trim() && !/^ {0,3}(?:#{1,6}(?:[ \t]|$)|<!--)/.test(previous)) return null;
+  }
+  const end = markdown.indexOf("\n", index);
+  return end < 0 ? markdown.length : end;
 }
 
-function visibleMarkdown(markdown) {
+function tokenEnd(markdown, match, afterCode) {
+  const { ticks, fence, indent } = match.groups;
+  const from = match.index + match[0].length;
+  if (ticks) return spanEnd(markdown, from, ticks);
+  if (fence) return fenceEnd(markdown, from, fence);
+  if (indent) return indentedCodeEnd(markdown, match.index, afterCode);
+  if (match[0] === "<!--") fail("Unclosed HTML comment.");
+  return from;
+}
+
+function* hiddenRanges(markdown) {
   const fenceStart = /^ {0,3}(?<fence>`{3,}(?=[^`\n]*$)|~{3,})[^\n]*/;
   const indentStart = /^(?<indent> {4}| {0,3}\t)/;
   const inline = /(?<ticks>`+)|<!--.*?-->|<!--/;
   const tokens = new RegExp([fenceStart.source, indentStart.source, inline.source].join("|"), "gms");
-  const parts = [];
-  let start = 0;
   let afterCode = 0;
   let match;
   while ((match = tokens.exec(markdown))) {
-    const { ticks, fence, indent } = match.groups;
-    if (ticks) {
-      // Preserve the visible code span and skip any comment markers inside it.
-      tokens.lastIndex = spanEnd(markdown, tokens.lastIndex, ticks);
-      continue;
-    }
-    if (fence) tokens.lastIndex = fenceEnd(markdown, tokens.lastIndex, fence);
-    if (indent) {
-      if (match.index !== afterCode && !startsBlock(markdown, match.index)) continue;
-      const end = markdown.indexOf("\n", tokens.lastIndex);
-      tokens.lastIndex = end < 0 ? markdown.length : end;
-    }
-    if (fence || indent) afterCode = tokens.lastIndex + 1;
-    if (match[0] === "<!--") fail("Unclosed HTML comment.");
-    const part = markdown.slice(start, match.index);
+    const end = tokenEnd(markdown, match, afterCode);
+    if (end === null) continue; // The indentation continues the release note.
+    tokens.lastIndex = end;
+    if (match.groups.ticks) continue; // Keep the span and skip its literal markers.
+    if (match.groups.fence || match.groups.indent) afterCode = end + 1;
+    yield [match.index, end];
+  }
+}
+
+function visibleMarkdown(markdown) {
+  const parts = [];
+  let start = 0;
+  for (const [from, to] of hiddenRanges(markdown)) {
+    const part = markdown.slice(start, from);
     if (/(?:^|\n)(?:##|-)$/.test(part)) {
       fail("Leave a space after a heading or list marker before a comment.");
     }
     parts.push(part);
-    start = tokens.lastIndex;
+    start = to;
   }
   parts.push(markdown.slice(start));
   // Keep adjacent fragments separate so they cannot form a version or heading.
