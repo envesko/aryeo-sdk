@@ -1,11 +1,7 @@
 name: Release
 
-# Tag the repository to release. The tag is the version.
-#
-#   git tag v0.1.0 && git push origin v0.1.0
-#
-# Nothing publishes on a push to main, deliberately: a release should be a
-# decision somebody made, not a side effect of merging.
+# Run node tools/check-changelog.mjs vX.Y.Z before pushing the tag.
+# Packagist can index a tag before this workflow starts.
 on:
   push:
     tags: ["v*"]
@@ -31,6 +27,9 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
+      - name: Check release notes for the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node tools/check-changelog.mjs "$GITHUB_REF_NAME"
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: "8.1"

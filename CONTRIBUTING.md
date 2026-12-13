@@ -28,6 +28,17 @@ Always probe with a value that exists in the account, and compare the count agai
 
 We got this wrong once. A junk status value was read as proof that listing status filtering was unsupported, and a client-side workaround was built on top of it. A real status narrows 5,112 listings to 37.
 
+## Preparing a release
+
+Add changes for SDK users under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md).
+Before tagging, move those notes into a new section directly below the empty
+`## Unreleased` heading. Use `## [X.Y.Z] - YYYY-MM-DD` with the release date,
+at least one bullet describing the change and a comparison link at the end of the file.
+
+Run `node tools/check-changelog.mjs vX.Y.Z` with the intended tag on the commit
+you plan to release. Packagist can index the tag as soon as it is pushed.
+The release workflow repeats the check before packaging for npm.
+
 ## Comments
 
 Record the surprise, not the syntax. A route that returns 401 while its collection works, a relationship that is spelled differently here than everywhere else, a filter that only accepts the plural form: those are worth a line, because the next person will otherwise spend an afternoon rediscovering them. What the code plainly does needs no comment.
