@@ -32,11 +32,20 @@ describe("release changelog", () => {
     assert.equal(result.status, 0, result.stderr);
   });
 
+  it("allows a longer closing fence, but keeps shorter and mismatched fences inside", t => {
+    for (const example of ["````md\n```\n<!--\n`````", "~~~md\n```\n<!--\n~~~~"]) {
+      const result = check(t, history.replace("- Edit", example + "\n\n- Edit"));
+      assert.equal(result.status, 0, result.stderr);
+    }
+  });
+
   it("keeps literal comment markers in inline code visible as release notes", t => {
     for (const note of [
       "- Support `<!--` markers in descriptions.",
       "- ``Use ` and <!-- together``",
       "- Document the `<!--\n  marker` sequence.",
+      "- Document the `<!--\nmarker` sequence.",
+      "- Document the `<!--\r\nmarker` sequence.",
     ]) {
       const result = check(t, history.replace("- Edit order line items.", note));
       assert.equal(result.status, 0, result.stderr);
@@ -45,6 +54,12 @@ describe("release changelog", () => {
 
   it("still rejects a real unclosed comment after inline code", t => {
     const result = check(t, history.replace("- Edit", "- Document `<!--` markers. <!--\n- Edit"));
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /unclosed HTML comment/i);
+  });
+
+  it("does not pair backticks across release notes", t => {
+    const result = check(t, history.replace("- Edit", "- A lone ` character.\n- <!-- hidden `"));
     assert.equal(result.status, 1);
     assert.match(result.stderr, /unclosed HTML comment/i);
   });

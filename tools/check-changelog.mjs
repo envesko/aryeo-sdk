@@ -10,25 +10,47 @@ if (!/^v\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?(?:\+[\da-zA-Z.-]+)?$/.test(tag ?? "")) 
   fail("Run node tools/check-changelog.mjs vX.Y.Z with the intended release tag.");
 }
 
+function fenceEnd(markdown, from, opening) {
+  const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/gm;
+  closing.lastIndex = from;
+  for (const match of markdown.matchAll(closing)) {
+    // The closing run must use the same character and be at least as long.
+    if (match[1].startsWith(opening)) return match.index + match[0].length;
+  }
+  return markdown.length;
+}
+
+function spanEnd(markdown, from, opening) {
+  // Unindented continuations belong to the note. Stop at a new Markdown block.
+  const markers = /^(?<block>[ \t]*$| {0,3}(?:#{1,6}|[-+*]|\d+[.)])(?:[ \t]|$)| {0,3}(?:>|`{3,}|~{3,}))|`+/gm;
+  markers.lastIndex = from;
+  for (const match of markdown.matchAll(markers)) {
+    if (match.groups.block !== undefined) break;
+    if (match[0] === opening) return match.index + opening.length;
+  }
+  return from; // Unmatched backticks are literal text.
+}
+
 function visibleMarkdown(markdown) {
-  // The first opening marker wins. Only an equal-length backtick run closes a span.
-  const fence = /^(?<fence>`{3,}|~{3,})[^\n]*\n.*?^\k<fence>[ \t]*\r?$/;
-  // A wrapped note can continue on an indented line, but not across separate bullets.
-  const inline = /(?<!`)(?<ticks>`+)(?!`)(?:[^\n]|\n(?=[ \t]+\S))*?(?<!`)\k<ticks>(?!`)/;
-  const comment = /<!--.*?-->|<!--/;
-  const tokens = new RegExp([fence.source, inline.source, comment.source].join("|"), "gms");
+  const tokens = /^ {0,3}(?<fence>`{3,}(?=[^`\n]*$)|~{3,})[^\n]*|(?<ticks>`+)|<!--.*?-->|<!--/gms;
   const parts = [];
   let start = 0;
-  for (const match of markdown.matchAll(tokens)) {
-    // Inline code is visible text. Skip over it without removing it from the note.
-    if (match.groups.ticks) continue;
+  let match;
+  while ((match = tokens.exec(markdown))) {
+    const { ticks, fence } = match.groups;
+    if (ticks) {
+      // Preserve the visible code span and skip any comment markers inside it.
+      tokens.lastIndex = spanEnd(markdown, tokens.lastIndex, ticks);
+      continue;
+    }
+    if (fence) tokens.lastIndex = fenceEnd(markdown, tokens.lastIndex, fence);
     if (match[0] === "<!--") fail("Unclosed HTML comment.");
     const part = markdown.slice(start, match.index);
     if (/(?:^|\n)(?:##|-)$/.test(part)) {
       fail("Leave a space after a heading or list marker before a comment.");
     }
     parts.push(part);
-    start = match.index + match[0].length;
+    start = tokens.lastIndex;
   }
   parts.push(markdown.slice(start));
   // Keep adjacent fragments separate so they cannot form a version or heading.
@@ -36,7 +58,8 @@ function visibleMarkdown(markdown) {
 }
 
 const version = tag.slice(1);
-const text = visibleMarkdown(readFileSync("CHANGELOG.md", "utf8"));
+// Normalize line endings so the gap between CR and LF cannot look like a blank line.
+const text = visibleMarkdown(readFileSync("CHANGELOG.md", "utf8").replace(/\r\n?/g, "\n"));
 const [, pending, ...releases] = text.split(/^##[ \t]+/m);
 if (pending?.trim() !== "Unreleased") {
   fail(`Move all Unreleased notes into the dated section for ${tag} and leave ## Unreleased empty.`);
@@ -47,7 +70,7 @@ if (!releases[0]?.startsWith(`[${version}] - `)) {
 
 const seen = new Set();
 for (const section of releases) {
-  const [heading, ...notes] = section.trim().split(/\r?\n/);
+  const [heading, ...notes] = section.trim().split("\n");
   const match = /^\[([^\]]+)\] - (\d{4}-\d{2}-\d{2})$/.exec(heading);
   if (!match) fail(`Expected a heading like ## [${version}] - YYYY-MM-DD. Found "${heading}".`);
 
