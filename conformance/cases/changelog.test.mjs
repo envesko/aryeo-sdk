@@ -26,6 +26,12 @@ describe("release changelog", () => {
     assert.equal(result.status, 0, result.stderr);
   });
 
+  it("ignores draft comments and fenced examples without hiding real notes", t => {
+    const draft = "## Unreleased\n\n<!--\n- Draft only.\n-->\n\n```md\n<!--\n```";
+    const result = check(t, history.replace("## Unreleased", draft));
+    assert.equal(result.status, 0, result.stderr);
+  });
+
   it("rejects notes left under Unreleased even when the tag has a section", t => {
     const result = check(t, history.replace("## Unreleased", "## Unreleased\n\n- Delete order items."));
     assert.equal(result.status, 1);
@@ -45,6 +51,10 @@ describe("release changelog", () => {
     ["duplicate version", history + current, /Duplicate release/],
     ["invalid date", history.replace("2026-12-10", "2026-02-30"), /Invalid date/],
     ["placeholder notes", history.replace("- Edit order line items.", draft), /at least one release note/],
+    ["version split by a comment", history.replace("0.3.0", "0.<!-- draft -->3.0"), /first release/],
+    ["unclosed comment", history.replace("- Edit", "<!--\n- Edit"), /unclosed HTML comment/i],
+    ["comment after a bare bullet", history.replace("- Edit", "-<!-- draft -->Edit"), /marker/],
+    ["comment after a bare heading", history.replace("## Unreleased", "##<!-- draft -->Unreleased"), /marker/],
   ]) {
     it(`rejects a release with ${problem}`, t => {
       const result = check(t, markdown);

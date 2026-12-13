@@ -10,11 +10,27 @@ if (!/^v\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?(?:\+[\da-zA-Z.-]+)?$/.test(tag ?? "")) 
   fail("Run node tools/check-changelog.mjs vX.Y.Z with the intended release tag.");
 }
 
+function visibleMarkdown(markdown) {
+  // Match comments and fenced examples together so markers inside one stay inert.
+  const hidden = /<!--.*?-->|<!--|^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*\r?$/gms;
+  const parts = [];
+  let start = 0;
+  for (const match of markdown.matchAll(hidden)) {
+    if (match[0] === "<!--") fail("Unclosed HTML comment.");
+    const part = markdown.slice(start, match.index);
+    if (/(?:^|\n)(?:##|-)$/.test(part)) {
+      fail("Leave a space after a heading or list marker before a comment.");
+    }
+    parts.push(part);
+    start = match.index + match[0].length;
+  }
+  parts.push(markdown.slice(start));
+  // Keep adjacent fragments separate so they cannot form a version or heading.
+  return parts.join(" ");
+}
+
 const version = tag.slice(1);
-// Ignore comments and fenced examples so they cannot stand in for release notes.
-const text = readFileSync("CHANGELOG.md", "utf8")
-  .replace(/<!--.*?-->/gs, "")
-  .replace(/^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*\r?$/gms, "");
+const text = visibleMarkdown(readFileSync("CHANGELOG.md", "utf8"));
 const [, pending, ...releases] = text.split(/^##[ \t]+/m);
 if (pending?.trim() !== "Unreleased") {
   fail(`Move all Unreleased notes into the dated section for ${tag} and leave ## Unreleased empty.`);
