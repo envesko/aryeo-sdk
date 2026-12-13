@@ -32,6 +32,23 @@ describe("release changelog", () => {
     assert.equal(result.status, 0, result.stderr);
   });
 
+  it("keeps literal comment markers in inline code visible as release notes", t => {
+    for (const note of [
+      "- Support `<!--` markers in descriptions.",
+      "- ``Use ` and <!-- together``",
+      "- Document the `<!--\n  marker` sequence.",
+    ]) {
+      const result = check(t, history.replace("- Edit order line items.", note));
+      assert.equal(result.status, 0, result.stderr);
+    }
+  });
+
+  it("still rejects a real unclosed comment after inline code", t => {
+    const result = check(t, history.replace("- Edit", "- Document `<!--` markers. <!--\n- Edit"));
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /unclosed HTML comment/i);
+  });
+
   it("rejects notes left under Unreleased even when the tag has a section", t => {
     const result = check(t, history.replace("## Unreleased", "## Unreleased\n\n- Delete order items."));
     assert.equal(result.status, 1);

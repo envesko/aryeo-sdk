@@ -11,11 +11,17 @@ if (!/^v\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?(?:\+[\da-zA-Z.-]+)?$/.test(tag ?? "")) 
 }
 
 function visibleMarkdown(markdown) {
-  // Match comments and fenced examples together so markers inside one stay inert.
-  const hidden = /<!--.*?-->|<!--|^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*\r?$/gms;
+  // The first opening marker wins. Only an equal-length backtick run closes a span.
+  const fence = /^(?<fence>`{3,}|~{3,})[^\n]*\n.*?^\k<fence>[ \t]*\r?$/;
+  // A wrapped note can continue on an indented line, but not across separate bullets.
+  const inline = /(?<!`)(?<ticks>`+)(?!`)(?:[^\n]|\n(?=[ \t]+\S))*?(?<!`)\k<ticks>(?!`)/;
+  const comment = /<!--.*?-->|<!--/;
+  const tokens = new RegExp([fence.source, inline.source, comment.source].join("|"), "gms");
   const parts = [];
   let start = 0;
-  for (const match of markdown.matchAll(hidden)) {
+  for (const match of markdown.matchAll(tokens)) {
+    // Inline code is visible text. Skip over it without removing it from the note.
+    if (match.groups.ticks) continue;
     if (match[0] === "<!--") fail("Unclosed HTML comment.");
     const part = markdown.slice(start, match.index);
     if (/(?:^|\n)(?:##|-)$/.test(part)) {
