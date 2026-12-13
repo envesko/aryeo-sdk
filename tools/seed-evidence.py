@@ -254,8 +254,8 @@ w("2026-08-29-writes.json", {
          "note": "a rejected note field is retried merged into title"},
     ],
     "operationalFindings": [
-        {"finding": "A legacy error handler logged the full failing request including headers, which put a live API key into a log table.",
-         "rule": "Redact credentials at the transport layer, never log request headers."},
+        {"finding": "The Authorization header contains the API key.",
+         "rule": "Redact credentials in the HTTP transport. Never log full requests or request headers."},
         {"finding": "Orders deleted upstream return 404 forever, and a checker retried them in a loop.",
          "rule": "Retry only what is the API talking about its own problems: 429, 5xx and timeouts. Surface a 404 on a known record as a typed deleted-upstream error so callers reconcile instead of retrying."},
     ],

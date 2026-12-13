@@ -10,10 +10,8 @@ use Envesko\Aryeo\Generated\Operations;
  * The client core. Drives every call from the generated descriptor table, so
  * adding an operation to the manifest is all it takes to make it callable.
  *
- * The credential exists in this class and nowhere else. A generic error
- * handler that logged a whole failing request, headers included, is how a live
- * API key reached a log table in the codebase this SDK came from, so the token
- * never appears in an exception, a return value or a log line.
+ * The Authorization header contains the API key. Keep request headers out
+ * of exceptions, return values and logs.
  */
 final class Core
 {

@@ -59,8 +59,8 @@
   ],
   "operationalFindings": [
     {
-      "finding": "A legacy error handler logged the full failing request including headers, which put a live API key into a log table.",
-      "rule": "Redact credentials at the transport layer, never log request headers."
+      "finding": "The Authorization header contains the API key.",
+      "rule": "Redact credentials in the HTTP transport. Never log full requests or request headers."
     },
     {
       "finding": "Orders deleted upstream return 404 forever, and a checker retried them in a loop.",

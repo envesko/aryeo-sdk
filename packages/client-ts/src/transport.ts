@@ -1,10 +1,8 @@
 /**
  * The one place a request is made and the one place a credential exists.
  *
- * Redaction lives here rather than at each call site on purpose. A generic
- * error handler that logged a whole failing request, headers included, is how
- * a live API key reached a log table in the codebase this SDK came from. If
- * the token never leaves this module, no call site can leak it.
+ * The Authorization header contains the API key. Keep request headers out
+ * of errors, retry callbacks and logs.
  */
 import { isUuid } from "./query.js";
 import { AryeoDeletedUpstreamError, AryeoHttpError, AryeoPayrollWriteOutcomeError, AryeoOrderItemWriteOutcomeError } from "./errors.js";

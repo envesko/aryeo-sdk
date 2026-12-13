@@ -107,7 +107,7 @@ NEW = {
         "summary": "Moves an appointment to a new start, keeping its length.",
         "availability": {
             "state": "unverified",
-            "note": "Described from production code. The method is PUT here while cancellation is POST; both are unconfirmed. See BLOCKERS.md.",
+            "note": "Rescheduling uses PUT. This operation has not been exercised from this repository.",
         },
         "mutates": True,
         "confirmation": {
