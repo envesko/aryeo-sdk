@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { parser } from "@lezer/markdown";
 
 function fail(message) {
   console.error(`CHANGELOG.md: ${message}`);
@@ -10,80 +11,43 @@ if (!/^v\d+\.\d+\.\d+(?:-[\da-zA-Z.-]+)?(?:\+[\da-zA-Z.-]+)?$/.test(tag ?? "")) 
   fail("Run node tools/check-changelog.mjs vX.Y.Z with the intended release tag.");
 }
 
-function fenceEnd(markdown, from, opening) {
-  const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/gm;
-  closing.lastIndex = from;
-  for (const match of markdown.matchAll(closing)) {
-    // The closing run must use the same character and be at least as long.
-    if (match[1].startsWith(opening)) return match.index + match[0].length;
-  }
-  return markdown.length;
+const examples = new Set(["FencedCode", "CodeBlock"]);
+const literal = new Set(["InlineCode", "Escape", "HTMLTag", "URL", "LinkTitle"]);
+
+function prose(text) {
+  // Markdown treats an unfinished inline comment as text. Release notes reject it.
+  if (text.includes("<!--")) fail("Unclosed HTML comment.");
+  return text;
 }
 
-function spanEnd(markdown, from, opening) {
-  // Unindented continuations belong to the note. Stop at a new Markdown block.
-  const markers = /^(?<block>[ \t]*$| {0,3}(?:#{1,6}|[-+*]|\d+[.)])(?:[ \t]|$)| {0,3}(?:>|`{3,}|~{3,}))|`+/gm;
-  markers.lastIndex = from;
-  for (const match of markdown.matchAll(markers)) {
-    if (match.groups.block !== undefined) break;
-    if (match[0] === opening) return match.index + opening.length;
-  }
-  return from; // Unmatched backticks are literal text.
-}
+function visiblePart(markdown, { name, from, to }) {
+  if (examples.has(name)) return " ";
+  if (literal.has(name)) return markdown.slice(from, to);
+  if (name !== "Comment" && name !== "CommentBlock") return;
 
-function indentedCodeEnd(markdown, index, afterCode) {
-  // Indentation alone cannot interrupt a wrapped release note.
-  if (index !== afterCode) {
-    const previous = markdown.slice(markdown.lastIndexOf("\n", index - 2) + 1, index - 1);
-    if (previous.trim() && !/^ {0,3}(?:#{1,6}(?:[ \t]|$)|<!--)/.test(previous)) return null;
+  const prefix = markdown.slice(markdown.lastIndexOf("\n", from - 1) + 1, from);
+  if (prefix === "##" || prefix === "-") {
+    fail("Leave a space after a heading or list marker before a comment.");
   }
-  const end = markdown.indexOf("\n", index);
-  return end < 0 ? markdown.length : end;
-}
-
-function tokenEnd(markdown, match, afterCode) {
-  const { ticks, fence, indent } = match.groups;
-  const from = match.index + match[0].length;
-  if (ticks) return spanEnd(markdown, from, ticks);
-  if (fence) return fenceEnd(markdown, from, fence);
-  if (indent) return indentedCodeEnd(markdown, match.index, afterCode);
-  if (match[0] === "<!--") fail("Unclosed HTML comment.");
-  return from;
-}
-
-function* hiddenRanges(markdown) {
-  const fenceStart = /^ {0,3}(?<fence>`{3,}(?=[^`\n]*$)|~{3,})[^\n]*/;
-  const indentStart = /^(?<indent> {4}| {0,3}\t)/;
-  // Consume backslashes in pairs. A single remaining backslash escapes the marker.
-  const inline = /(?<escape>\\[\\<`])|(?<ticks>`+)|<!--.*?-->|<!--/;
-  const tokens = new RegExp([fenceStart.source, indentStart.source, inline.source].join("|"), "gms");
-  let afterCode = 0;
-  let match;
-  while ((match = tokens.exec(markdown))) {
-    if (match.groups.escape) continue;
-    const end = tokenEnd(markdown, match, afterCode);
-    if (end === null) continue; // The indentation continues the release note.
-    tokens.lastIndex = end;
-    if (match.groups.ticks) continue; // Keep the span and skip its literal markers.
-    if (match.groups.fence || match.groups.indent) afterCode = end + 1;
-    yield [match.index, end];
-  }
+  // A comment block includes the rest of its closing line. Keep any visible suffix
+  // and leave a gap so hidden text cannot join two fragments of a version.
+  return prose(markdown.slice(from, to).split(/<!--.*?-->/s).join(" "));
 }
 
 function visibleMarkdown(markdown) {
   const parts = [];
   let start = 0;
-  for (const [from, to] of hiddenRanges(markdown)) {
-    const part = markdown.slice(start, from);
-    if (/(?:^|\n)(?:##|-)$/.test(part)) {
-      fail("Leave a space after a heading or list marker before a comment.");
-    }
-    parts.push(part);
-    start = to;
-  }
-  parts.push(markdown.slice(start));
-  // Keep adjacent fragments separate so they cannot form a version or heading.
-  return parts.join(" ");
+  parser.parse(markdown).iterate({
+    enter(node) {
+      const part = visiblePart(markdown, node);
+      if (part === undefined) return;
+      parts.push(prose(markdown.slice(start, node.from)), part);
+      start = node.to;
+      return false;
+    },
+  });
+  parts.push(prose(markdown.slice(start)));
+  return parts.join("");
 }
 
 const version = tag.slice(1);

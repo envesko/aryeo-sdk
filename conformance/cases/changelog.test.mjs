@@ -48,6 +48,18 @@ describe("release changelog", () => {
     assert.equal(nested.status, 0, nested.stderr);
   });
 
+  it("recognizes fenced examples inside lists and block quotes", t => {
+    for (const example of [
+      "    ~~~html\n    <!--\n    ~~~",
+      "  1. Sample\n\n     ```html\n     <!--\n     ````",
+      "  > ~~~html\n  > <!--\n  > ~~~",
+    ]) {
+      const note = "- Document comment markers:\n" + example;
+      const result = check(t, history.replace("- Edit order line items.", note));
+      assert.equal(result.status, 0, result.stderr);
+    }
+  });
+
   it("still rejects an unclosed comment on a continuation of a release note", t => {
     for (const ending of ["", " <!-- editor -->"]) {
       const result = check(t, history.replace("line items.", `line items.${ending}\n    <!-- draft`));
@@ -56,8 +68,9 @@ describe("release changelog", () => {
     }
   });
 
-  it("keeps literal comment markers in inline code visible as release notes", t => {
+  it("keeps literal comment markers in inline code and link titles", t => {
     for (const note of [
+      '- See [sample](https://example.org "<!--").',
       "- Support `<!--` markers in descriptions.",
       "- ``Use ` and <!-- together``",
       "- Document the `<!--\n  marker` sequence.",
@@ -100,9 +113,11 @@ describe("release changelog", () => {
   });
 
   it("rejects notes left under Unreleased even when the tag has a section", t => {
-    const result = check(t, history.replace("## Unreleased", "## Unreleased\n\n- Delete order items."));
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /leave ## Unreleased empty/);
+    for (const pending of ["- Delete order items.", "<!-- draft --> Visible change"]) {
+      const result = check(t, history.replace("## Unreleased", "## Unreleased\n\n" + pending));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /leave ## Unreleased empty/);
+    }
   });
 
   it("requires the exact tag in the first release heading", t => {
@@ -120,6 +135,7 @@ describe("release changelog", () => {
     ["placeholder notes", history.replace("- Edit order line items.", draft), /at least one release note/],
     ["version split by a comment", history.replace("0.3.0", "0.<!-- draft -->3.0"), /first release/],
     ["unclosed comment", history.replace("- Edit", "<!--\n- Edit"), /unclosed HTML comment/i],
+    ["second unclosed comment", history.replace("- Edit", "<!-- draft --> <!--\n- Edit"), /unclosed HTML comment/i],
     ["comment after a bare bullet", history.replace("- Edit", "-<!-- draft -->Edit"), /marker/],
     ["comment after a bare heading", history.replace("## Unreleased", "##<!-- draft -->Unreleased"), /marker/],
   ]) {

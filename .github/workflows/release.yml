@@ -27,15 +27,15 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
-      - name: Check release notes for the tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: node tools/check-changelog.mjs "$GITHUB_REF_NAME"
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: "8.1"
           extensions: curl, json, mbstring
           coverage: none
       - run: npm ci
+      - name: Check release notes for the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node tools/check-changelog.mjs "$GITHUB_REF_NAME"
       - run: npm test
       - run: php conformance/cases/php-client.php
 
