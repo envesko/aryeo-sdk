@@ -39,6 +39,23 @@ describe("release changelog", () => {
     }
   });
 
+  it("ignores literal comment markers in indented examples before a release note", t => {
+    for (const example of ["    <article>\n    <!--", "\t<!--"]) {
+      const result = check(t, history.replace("- Edit", example + "\n- Edit"));
+      assert.equal(result.status, 0, result.stderr);
+    }
+    const nested = check(t, history.replace("line items.", "line items.\n\n      <!--"));
+    assert.equal(nested.status, 0, nested.stderr);
+  });
+
+  it("still rejects an unclosed comment on a continuation of a release note", t => {
+    for (const ending of ["", " <!-- editor -->"]) {
+      const result = check(t, history.replace("line items.", `line items.${ending}\n    <!-- draft`));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /unclosed HTML comment/i);
+    }
+  });
+
   it("keeps literal comment markers in inline code visible as release notes", t => {
     for (const note of [
       "- Support `<!--` markers in descriptions.",
