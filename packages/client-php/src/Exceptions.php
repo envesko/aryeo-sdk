@@ -68,7 +68,7 @@ final class HttpException extends AryeoException implements \JsonSerializable
     /** @param array<string, list<string>> $fields */
     public static function forItemWriteFailure(int $status, string $path, string $body = '', array $fields = []): self
     {
-        $knownRejection = $status >= 300 && $status < 500 && 408 !== $status;
+        $knownRejection = $status >= 400 && $status < 500 && 408 !== $status;
         return new self($status, $body, $path, $fields, !$knownRejection);
     }
 
