@@ -34,9 +34,11 @@ $result->meta['recordsScanned'];      // how far it looked
 $result->isTruncated();               // true means the result is incomplete
 ```
 
-Retries cover rate limits, server errors and network timeouts. A record deleted upstream throws `DeletedUpstreamException` rather than being retried forever.
+Only reads retry transient HTTP errors. A missing record on a direct lookup raises `DeletedUpstreamException`. Unsupported filters throw `IgnoredFilterException`. A truncated scan can contain valid matches but cannot establish absence.
 
-Anything that changes data requires you to echo an identifier off the target record, so it cannot fire by accident.
+Writes require confirmation. For delivery and payroll creation, supply the order number as a string in `confirm`. The client reads the order to check its ID and number. Payroll creation also reads the team member and rejects conflicting company IDs. Verify ownership separately when the API omits those IDs.
+
+If `HttpException::$outcomeUnknown` is true, reconcile the write in Aryeo before resubmitting. Protect the exception's raw `body` and `fields` because they may include customer data. The client blocks overlapping writes to the same item within one instance. Coordinate separate clients and processes in your application.
 
 ## Order line items
 

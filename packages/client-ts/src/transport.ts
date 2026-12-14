@@ -5,7 +5,7 @@
  * of errors, retry callbacks and logs.
  */
 import { isUuid } from "./query.js";
-import { AryeoDeletedUpstreamError, AryeoHttpError, AryeoPayrollWriteOutcomeError, AryeoOrderItemWriteOutcomeError } from "./errors.js";
+import { AryeoDeletedUpstreamError, AryeoHttpError, AryeoPayrollWriteOutcomeError, AryeoOrderItemWriteOutcomeError, AryeoWriteOutcomeError } from "./errors.js";
 
 export interface TransportOptions {
   apiKey: string;
@@ -31,6 +31,7 @@ export interface RequestSpec {
   expectExisting?: boolean;
   payRunItemId?: string;
   orderItemTarget?: string;
+  verifiedWrite?: { operation: "orders.deliver" | "payroll.items.create"; orderId: string };
 }
 
 const RETRYABLE_NETWORK = new Set(["ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN"]);
@@ -70,6 +71,7 @@ export class Transport {
         if (response.ok) {
           if (spec.orderItemTarget) return readOrderItemResponse<T>(spec, spec.orderItemTarget, response.status, text);
           if (spec.payRunItemId) return readPayrollResponse<T>(spec.payRunItemId, spec, response.status, text);
+          if (spec.verifiedWrite) return readVerifiedResponse<T>(spec, response.status, text);
           return (text.length > 0 ? JSON.parse(text) : {}) as T;
         }
 
@@ -91,12 +93,7 @@ export class Transport {
         await this.#backoff(attempt, response, spec.path, response.status);
         continue;
       } catch (err) {
-        if (spec.orderItemTarget) {
-          if (err instanceof AryeoOrderItemWriteOutcomeError) throw err;
-          if (err instanceof AryeoHttpError && err.status !== 408 && err.status < 500) throw err;
-          throw new AryeoOrderItemWriteOutcomeError(spec.orderItemTarget, spec.method, err instanceof AryeoHttpError ? err.status : undefined);
-        }
-        if (spec.payRunItemId) throw payrollWriteFailure(spec.payRunItemId, err);
+        if (isCheckedWrite(spec)) throw writeFailure(spec, err);
         if (err instanceof AryeoDeletedUpstreamError) throw err;
         if (err instanceof AryeoHttpError && !err.retryable) throw err;
         if (attempt === maxAttempts) throw err;
@@ -137,6 +134,7 @@ export class Transport {
       const request = (async () => {
         const response = await this.#fetch(url, {
           method: spec.method,
+          ...(spec.method !== "GET" ? { redirect: "manual" as const } : {}),
           headers,
           ...(spec.body !== undefined ? { body: JSON.stringify(spec.body) } : {}),
           signal: controller.signal,
@@ -147,7 +145,7 @@ export class Transport {
       return await Promise.race([request, deadline]);
     } catch (error) {
       // Preserve a received HTTP status even if its body stream was lost.
-      if ((spec.payRunItemId || spec.orderItemTarget) && received) return { response: received, text: "" };
+      if (received && isCheckedWrite(spec)) return { response: received, text: "" };
       throw error;
     } finally {
       clearTimeout(timer);
@@ -166,50 +164,101 @@ export class Transport {
   }
 }
 
+function matchesLinks(body: Record<string, unknown>, data: Record<string, unknown>): boolean {
+  for (const [key, value] of Object.entries(body)) {
+    if (!key.endsWith("_id")) continue;
+    if (Object.hasOwn(data, key) && data[key] !== value) return false;
+    const relation = key.slice(0, -3);
+    if (!Object.hasOwn(data, relation)) continue;
+    const link = data[relation] as { id?: unknown } | null;
+    if (link === null ? value !== null : link.id !== value) return false;
+  }
+  return true;
+}
+
+function isCheckedWrite(spec: RequestSpec): boolean {
+  return Boolean(spec.payRunItemId || spec.orderItemTarget || spec.verifiedWrite);
+}
+
+function unknownOutcome(spec: RequestSpec, status?: number): Error {
+  if (spec.orderItemTarget) return new AryeoOrderItemWriteOutcomeError(spec.orderItemTarget, spec.method, status);
+  if (spec.payRunItemId) return new AryeoPayrollWriteOutcomeError(spec.payRunItemId, status);
+  return new AryeoWriteOutcomeError(spec.verifiedWrite!.operation, status);
+}
+
+function writeFailure(spec: RequestSpec, error: unknown): unknown {
+  if (error instanceof AryeoHttpError) {
+    if (error.status !== 408 && error.status < 500) return error;
+    return unknownOutcome(spec, error.status);
+  }
+  if (error instanceof AryeoOrderItemWriteOutcomeError || error instanceof AryeoPayrollWriteOutcomeError ||
+      error instanceof AryeoWriteOutcomeError) return error;
+  return unknownOutcome(spec);
+}
+
+type Acknowledgement = { status: "success"; data?: Record<string, unknown> };
+
+function acknowledged(text: string): Acknowledgement | undefined {
+  try {
+    const payload = JSON.parse(text);
+    if (payload?.status === "success") return payload;
+  } catch {
+    // A lost or invalid acknowledgement requires read-back before retrying.
+  }
+  return undefined;
+}
+
+function readVerifiedResponse<T>(spec: RequestSpec, status: number, text: string): T {
+  const { operation, orderId } = spec.verifiedWrite!;
+  const delivery = operation === "orders.deliver";
+  if (delivery && status === 204 && !text) return {} as T;
+  const payload = acknowledged(text);
+  if (!payload) throw unknownOutcome(spec, status);
+  const matches = delivery
+    ? deliveryMatches(orderId, payload.data)
+    : createdPayrollMatches(spec.body as Record<string, unknown>, payload.data);
+  if (!matches) throw unknownOutcome(spec, status);
+  return payload as T;
+}
+
+function deliveryMatches(orderId: string, data?: Record<string, unknown>): boolean {
+  if (data == null) return true;
+  if (Array.isArray(data)) return data.length === 0;
+  if (typeof data !== "object") return false;
+  if (Object.hasOwn(data, "id") && data.id !== orderId) return false;
+  return matchesLinks({ order_id: orderId }, data);
+}
+
+function createdPayrollMatches(sent: Record<string, unknown>, data?: Record<string, unknown>): boolean {
+  if (!data || !isUuid(data.id)) return false;
+  if (Object.hasOwn(data, "amount") && sent.amount !== data.amount) return false;
+  return matchesLinks(sent, data);
+}
+
+function matchesOrderItem(spec: RequestSpec, target: string, data: Record<string, unknown>): boolean {
+  const body = spec.body as Record<string, unknown>;
+  const correctId = spec.method === "POST" ? isUuid(data.id) : data.id === target;
+  if (!correctId || !matchesLinks(body, data)) return false;
+  const required = ["unit_price_amount", "quantity"];
+  const optional = ["title", "subtitle", "description", "duration"].filter(field => Object.hasOwn(data, field));
+  return [...required, ...optional].every(field => body[field] === undefined || data[field] === body[field]);
+}
+
 function readOrderItemResponse<T>(spec: RequestSpec, target: string, status: number, text: string): T {
   if (spec.method === "DELETE" && status === 204 && text === "") return {} as T;
-  if ((spec.method === "POST" && status === 201) || (spec.method === "PUT" && status === 200)) {
-    try {
-      const payload = JSON.parse(text);
-      const id = payload?.data?.id;
-      const body = spec.body as Record<string, unknown>;
-      if (payload?.status === "success" && typeof id === "string" &&
-          (spec.method === "POST" ? isUuid(id) : id === target) &&
-          ["unit_price_amount", "quantity"].every((key) => body[key] === undefined || payload.data[key] === body[key]) &&
-          ["title", "subtitle", "description", "duration"].every((key) =>
-            body[key] === undefined || !Object.hasOwn(payload.data, key) || payload.data[key] === body[key])) {
-        return payload as T;
-      }
-    } catch {
-      // A lost or malformed acknowledgement leaves the outcome unknown.
-    }
-  }
-  throw new AryeoOrderItemWriteOutcomeError(target, spec.method, status);
+  const expected = spec.method === "POST" ? 201 : spec.method === "PUT" ? 200 : undefined;
+  const payload = acknowledged(text);
+  if (status === expected && payload?.data && matchesOrderItem(spec, target, payload.data)) return payload as T;
+  throw unknownOutcome(spec, status);
 }
 
 function readPayrollResponse<T>(itemId: string, spec: RequestSpec, status: number, text: string): T {
   if (spec.method === "DELETE" && status === 204 && text === "") return {} as T;
-  if (spec.method === "PUT" && status === 200) {
-    const amount = (spec.body as { amount: number }).amount;
-    try {
-      const payload = JSON.parse(text);
-      if (payload?.status === "success" && payload.data?.id === itemId && payload.data.amount === amount) {
-        return payload as T;
-      }
-    } catch {
-      // A malformed success response cannot confirm the outcome.
-    }
-  }
-  throw new AryeoPayrollWriteOutcomeError(itemId, status);
-}
-
-function payrollWriteFailure(itemId: string, error: unknown): unknown {
-  if (error instanceof AryeoPayrollWriteOutcomeError) return error;
-  if (error instanceof AryeoHttpError) {
-    if (error.status !== 408 && error.status < 500) return error;
-    return new AryeoPayrollWriteOutcomeError(itemId, error.status);
-  }
-  return new AryeoPayrollWriteOutcomeError(itemId);
+  const payload = acknowledged(text);
+  if (spec.method !== "PUT" || status !== 200 || payload?.data?.id !== itemId) throw unknownOutcome(spec, status);
+  const body = spec.body as Record<string, unknown>;
+  if (payload.data.amount !== body.amount || !matchesLinks(body, payload.data)) throw unknownOutcome(spec, status);
+  return payload as T;
 }
 
 /**

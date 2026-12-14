@@ -227,7 +227,11 @@ The token a client receives lasts 30 days and is stored as a hash. Rotating the 
 
 ## Writes
 
-These tools change data in Aryeo. Each requires a confirmation value. For order items, echo the parent `order_id` when creating and the selected `orderItemId` when editing or deleting. For payroll item updates and deletions, the worker checks that `confirm` exactly matches `payRunItemId`. The other tools accept a nonempty acknowledgement.
+These tools change data in Aryeo. For order items, echo the parent `order_id` when creating and the selected `orderItemId` when editing or deleting. For payroll item updates and deletions, `confirm` must match `payRunItemId`.
+
+For `orders_deliver` and `payroll_items_create`, supply the current order number as a string in `confirm`. The Worker reads the order and, for payroll creation, the team member. It rejects conflicting company IDs. Verify ownership separately if Aryeo omits the company IDs. Other writes require a nonempty acknowledgement.
+
+Simultaneous calls sharing one Worker environment can detect overlapping writes. Separate isolates and deployments can still submit the same operation. Reconcile an uncertain outcome before trying again.
 
 ```
 appointments_cancel   appointments_create   appointments_reschedule

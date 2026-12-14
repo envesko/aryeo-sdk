@@ -28,11 +28,14 @@ export class AryeoHttpError extends AryeoError {
     path: string;
     fields?: Record<string, string[]>;
   }) {
-    super(`Aryeo ${args.status} on ${args.path}: ${summarise(args.body, args.fields)}`);
+    super(`Aryeo ${args.status} on ${args.path}: ${summarise(args.fields)}`);
     this.status = args.status;
     this.body = args.body;
     this.path = args.path;
     this.fields = args.fields;
+    // Explicit diagnostics remain available to the caller, outside ordinary log serialization.
+    Object.defineProperty(this, "body", { enumerable: false });
+    Object.defineProperty(this, "fields", { enumerable: false });
   }
 
   /**
@@ -43,6 +46,14 @@ export class AryeoHttpError extends AryeoError {
    */
   get retryable(): boolean {
     return this.status === 429 || (this.status >= 500 && this.status < 600);
+  }
+}
+
+export class AryeoWriteOutcomeError extends AryeoError {
+  readonly retryable = false;
+  readonly outcomeUnknown = true;
+  constructor(readonly operation: string, readonly status?: number) {
+    super(`Aryeo may have applied ${operation}. Check the order before retrying.`);
   }
 }
 
@@ -125,12 +136,12 @@ export class AryeoIgnoredFilterError extends AryeoError {
   }
 }
 
-function summarise(body: string, fields?: Record<string, string[]>): string {
-  if (fields) {
-    const parts = Object.entries(fields).map(([k, v]) => `${k}: ${v.join(" ")}`);
-    if (parts.length > 0) return parts.join("; ");
+function summarise(fields?: Record<string, string[]>): string {
+  if (!fields) return "Request failed.";
+  for (const [name, messages] of Object.entries(fields)) {
+    if (!/^[a-z_]{1,50}$/.test(name)) continue;
+    const required = "The " + name.replaceAll("_", " ") + " field is required.";
+    if (messages.includes(required)) return required;
   }
-  const trimmed = body.trim();
-  if (trimmed.length === 0) return "no response body";
-  return trimmed.length > 300 ? `${trimmed.slice(0, 300)}...` : trimmed;
+  return "Validation failed. Check the submitted fields.";
 }

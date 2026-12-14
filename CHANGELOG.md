@@ -6,6 +6,16 @@ Support for a new Aryeo API generation is a minor release when the existing clie
 
 ## Unreleased
 
+### Changed
+
+- Confirm delivery and payroll creation with the current order number. Both operations now require read access to the order. Payroll creation also checks the team member and rejects conflicting company IDs.
+- Reject unsupported filters on reads. A client-side scan reports an incomplete result when rows repeat, required relationships are missing or pagination cannot establish coverage.
+
+### Fixed
+
+- Stop PHP from retrying writes. Both clients reject overlapping changes to the same order item or payroll item and flag contradictory write responses for reconciliation.
+- Validate payroll links, calendar dates and integer cents before dispatch. Keep provider response text out of normal error messages and MCP tool errors.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

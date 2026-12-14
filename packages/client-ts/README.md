@@ -36,11 +36,15 @@ result.meta.truncated;          // true means the result is incomplete
 
 Retries cover rate limits, server errors and network timeouts for safe reads. A 404 from a generated call raises a non-retryable `AryeoHttpError`; it does not establish whether a record was deleted or never existed.
 
-Anything that changes data requires you to echo an identifier off the target record, so it cannot fire by accident:
+Writes require confirmation. To add a tag, pass the order number and the tag ID.
 
 ```ts
-await aryeo.orders.tags.add({ orderId, tagId, confirm: String(order.number) });
+await aryeo.orders.tags.add({ orderId, tag_id: tagId, confirm: String(order.number) });
 ```
+
+For delivery and payroll creation, the client reads the order and checks `confirm` against its current number. Payroll creation also reads the team member and rejects conflicting company IDs. Verify ownership separately when the API omits those IDs. If either write raises `AryeoWriteOutcomeError`, check Aryeo before submitting it again. Concurrent writers using different clients need their own coordination.
+
+Unsupported read filters throw `AryeoIgnoredFilterError`. A truncated scan can contain valid matches but cannot establish absence. Keep `AryeoHttpError.body` and `.fields` private because these diagnostics may contain customer data.
 
 ## Order line items
 

@@ -346,6 +346,8 @@ foreach ([
     }
 }
 
+require __DIR__.'/php-safety.php';
+
 echo "\ncredentials\n";
 $aryeo = makeClient([], $seen);
 $aryeo->orders()->list();

@@ -16,7 +16,7 @@
  * scan metadata reaches the agent so it can tell a complete answer from a
  * partial one.
  */
-import { AryeoCore, AryeoError } from "@envesko/aryeo-client";
+import { AryeoCore, AryeoError, AryeoHttpError } from "@envesko/aryeo-client";
 import type { OperationId } from "@envesko/aryeo-client";
 import { TOOLS, TOOLS_BY_NAME } from "./generated/tools.v1.js";
 import type { OAuthEnv } from "./oauth.js";
@@ -48,6 +48,9 @@ const result = (id: JsonRpcRequest["id"], value: unknown): Response =>
 const error = (id: JsonRpcRequest["id"], code: number, message: string, status = 200): Response =>
   json({ jsonrpc: "2.0", id: id ?? null, error: { code, message } }, status);
 
+// Share in-flight write checks within one deployment environment, never across accounts.
+const clients = new WeakMap<Env, { token: string; core: AryeoCore }>();
+
 async function callTool(
   env: Env,
   name: string,
@@ -62,14 +65,17 @@ async function callTool(
   }
 
   try {
-    const core = new AryeoCore({ apiKey: env.ARYEO_API_TOKEN });
-    const response = await core.call(tool.operationId as OperationId, args);
+    let client = clients.get(env);
+    if (!client || client.token !== env.ARYEO_API_TOKEN) {
+      client = { token: env.ARYEO_API_TOKEN, core: new AryeoCore({ apiKey: env.ARYEO_API_TOKEN }) };
+      clients.set(env, client);
+    }
+    const response = await client.core.call(tool.operationId as OperationId, args);
     return { content: [{ type: "text", text: JSON.stringify(response, null, 2) }] };
   } catch (err) {
-    // The client's errors are written to be read by whoever hit them, so they
-    // pass through as-is rather than being flattened into "request failed".
-    // They never carry the credential.
-    const message = err instanceof AryeoError ? err.message : "The request failed.";
+    // Provider validation errors may contain values from a customer record.
+    const message = err instanceof AryeoHttpError ? "Aryeo rejected the request (HTTP " + err.status + ")."
+      : err instanceof AryeoError ? err.message : "The request failed.";
     return { content: [{ type: "text", text: message }], isError: true };
   }
 }

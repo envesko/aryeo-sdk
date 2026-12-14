@@ -25,6 +25,14 @@ const byName = new Map(TOOLS.map((t) => [t.name, t]));
 const available = Object.entries(OPERATIONS).filter(([, d]) => d.availability === "available");
 
 describe("the tool surface tracks the manifest", () => {
+  it("explains the verified order confirmation for payouts and delivery", () => {
+    for (const name of ["payroll_items_create", "orders_deliver"]) {
+      const { description, inputSchema } = byName.get(name);
+      assert.match(description, /current order number/i);
+      assert.ok(inputSchema.required.includes("confirm"));
+    }
+  });
+
   it("exposes one tool per callable operation and no others", () => {
     assert.equal(TOOLS.length, available.length);
     for (const [id] of available) {

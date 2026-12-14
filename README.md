@@ -54,7 +54,8 @@ const aryeo = createClient({ apiKey });
 
 // every shoot booked this week, with the photographer attached
 const shoots = await aryeo.orders.list({
-  appointmentStartAt: { gte: monday, lte: sunday },
+  appointmentStartAtGte: monday,
+  appointmentStartAtLte: sunday,
   include: ["listing", "customer", "appointments.users"],
 });
 ```
@@ -71,11 +72,17 @@ $shoots = $aryeo->orders()->list(
 
 Each endpoint expands a different set of relationships, and the valid names are not always the obvious ones. They ship as enums, so your editor offers the right list and a wrong one never reaches the wire.
 
-Filters are recorded with the effect they actually have. Where a parameter is accepted but does not narrow the result, the client says so in the response rather than handing you a list that looks filtered.
+Unsupported filters such as `companyId` on order lists raise an error. When Aryeo ignores a supported filter, the client can scan pages and apply it locally. Check `meta.truncated` in TypeScript or `isTruncated()` in PHP before treating an empty result as evidence that a record is missing. A listing scan starts on page one and includes the listing relationship.
 
 Date windows are converted to the instants the API compares against, so a query for one local day returns that day and not a window shifted by your offset.
 
 Rate limit backoff, the hard page size ceiling, and the handful of endpoints that behave unlike the rest are handled for you.
+
+### Confirming writes
+
+For delivery and payroll creation, pass the current order number as a string in `confirm`. The client reads the order to verify its ID and number. Payroll creation also reads the team member and rejects conflicting company IDs. Both reads use the same credential as the write. If Aryeo omits the company IDs, the caller must verify ownership from its own trusted records.
+
+Writes are sent once. Reconcile an uncertain result with Aryeo before submitting another request. Reuse a client to block simultaneous edits and deletions of the same item, duplicate deliveries and overlapping creates of the same kind on one order. Coordinate separate clients and processes in your application.
 
 ## Run the MCP server
 
