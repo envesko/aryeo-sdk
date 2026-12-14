@@ -32,6 +32,23 @@ describe("release changelog", () => {
     assert.equal(result.status, 0, result.stderr);
   });
 
+  it("allows closed comments in raw HTML and still checks the release notes", t => {
+    const details = "<details>\n<summary>Example</summary>\n<!-- maintainer note -->\n</details>";
+    const result = check(t, history.replace("- Edit", details + "\n\n- Edit"));
+    assert.equal(result.status, 0, result.stderr);
+  });
+
+  it("rejects hidden notes and unfinished comments in raw HTML", t => {
+    const block = "<details>\n<!--\n- Only a draft.\n-->\n</details>";
+    const markdown = history.replace("- Edit order line items.", block);
+    const hidden = check(t, markdown);
+    assert.equal(hidden.status, 1);
+    assert.match(hidden.stderr, /at least one release note/);
+    const unfinished = check(t, markdown.replace("-->", ""));
+    assert.equal(unfinished.status, 1);
+    assert.match(unfinished.stderr, /unclosed HTML comment/i);
+  });
+
   it("allows a longer closing fence, but keeps shorter and mismatched fences inside", t => {
     for (const example of ["````md\n```\n<!--\n`````", "~~~md\n```\n<!--\n~~~~"]) {
       const result = check(t, history.replace("- Edit", example + "\n\n- Edit"));
@@ -72,6 +89,7 @@ describe("release changelog", () => {
     for (const note of [
       '- See [sample](https://example.org "<!--").',
       "- Support `<!--` markers in descriptions.",
+      "- Keep `item`-<!-- separator -->level changes together.",
       "- ``Use ` and <!-- together``",
       "- Document the `<!--\n  marker` sequence.",
       "- Document the `<!--\nmarker` sequence.",
@@ -133,6 +151,7 @@ describe("release changelog", () => {
     ["duplicate version", history + current, /Duplicate release/],
     ["invalid date", history.replace("2026-12-10", "2026-02-30"), /Invalid date/],
     ["placeholder notes", history.replace("- Edit order line items.", draft), /at least one release note/],
+    ["only a raw example", history.replace("- Edit order line items.", "<pre>\n- example\n</pre>"), /at least one release note/],
     ["version split by a comment", history.replace("0.3.0", "0.<!-- draft -->3.0"), /first release/],
     ["unclosed comment", history.replace("- Edit", "<!--\n- Edit"), /unclosed HTML comment/i],
     ["second unclosed comment", history.replace("- Edit", "<!-- draft --> <!--\n- Edit"), /unclosed HTML comment/i],

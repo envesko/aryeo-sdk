@@ -35,7 +35,7 @@ Before tagging, move those notes into a new section directly below the empty
 `## Unreleased` heading. Use `## [X.Y.Z] - YYYY-MM-DD` with the release date,
 at least one bullet describing the change and a comparison link at the end of the file.
 
-Run `npm ci` to install the development dependencies, then run
+Install the development dependencies with `npm ci --ignore-scripts`. Run
 `node tools/check-changelog.mjs vX.Y.Z` with the intended tag on the commit you
 plan to release. Packagist can index the tag as soon as it is pushed.
 The release workflow repeats the check before packaging for npm.

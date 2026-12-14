@@ -1,6 +1,7 @@
 {
   "name": "aryeo-sdk",
   "private": true,
+  "packageManager": "npm@11.20.0",
   "description": "Typed clients for the Aryeo real estate media platform, generated from one verified description of the API.",
   "license": "MIT",
   "author": "Envesko",
