@@ -16,6 +16,14 @@ on:
         type: string
         required: false
 
+permissions:
+  contents: read
+
+# Tag pushes and manual runs for the same tag must not publish concurrently.
+concurrency:
+  group: sdk-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   verify:
     name: Everything must pass first

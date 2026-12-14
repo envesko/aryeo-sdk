@@ -19,8 +19,10 @@ final class PayrollResource
      * Records a pay run item against an order and a team member.
      *
      * Aryeo renders neither newlines nor HTML in the title, so multi-line narrative has to use a visual separator.
+     *
+     * @param int $amount Amount in integer cents.
      */
-    public function itemsCreate(string $title, int $amount, string $submitted_date, string $company_team_member_id, string $order_id, string $confirm, ?string $note = null): \Envesko\Aryeo\Result
+    public function itemsCreate(string $title, mixed $amount, string $submitted_date, string $company_team_member_id, string $order_id, string $confirm, ?string $note = null): \Envesko\Aryeo\Result
     {
         return $this->core->call('payroll.items.create', array_filter([
             'title' => $title,

@@ -99,9 +99,12 @@ function describe(id, op) {
 
   if (op.mutates) {
     const field = op.confirmation?.field;
+    const checksOrder = id === "orders.deliver" || id === "payroll.items.create";
     parts.push(
       `WRITE. ${op.confirmation?.warns ?? ""} Review the target details before acting. ` +
-        (Object.hasOwn(op.pathParams ?? {}, field) || op.confirmation.matchBody
+        (checksOrder
+          ? "Set confirm to the current order number. The client reads the order before submitting this write."
+          : Object.hasOwn(op.pathParams ?? {}, field) || op.confirmation.matchBody
           ? `Set confirm to the exact ${field} supplied for this request.`
           : `Set confirm to the target's ${field} as an acknowledgement. ` +
             `The server checks only that it is nonempty; it does not verify the target.`),

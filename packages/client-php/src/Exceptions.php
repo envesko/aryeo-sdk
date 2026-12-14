@@ -27,7 +27,7 @@ final class CurlTransportException extends AryeoException
 }
 
 /** A non-success response from the API. */
-final class HttpException extends AryeoException
+final class HttpException extends AryeoException implements \JsonSerializable
 {
     /** @param array<string, list<string>> $fields */
     public function __construct(
@@ -42,15 +42,21 @@ final class HttpException extends AryeoException
                 parent::__construct('The order item write outcome is unknown. Read the order with its items and reconcile the change before retrying.');
                 return;
             }
-            parent::__construct('The payroll write outcome is unknown. List the order\'s payroll items and reconcile the target item ID before retrying.');
+            if (str_starts_with($path, '/payroll/')) {
+                parent::__construct('The payroll write outcome is unknown. To reconcile it before retrying, list every page '
+                    .'of payroll items for this order using orderIds and include: ["order", "company_team_member"].');
+                return;
+            }
+            parent::__construct('The write outcome is unknown. Reconcile the target before retrying.');
             return;
         }
-        parent::__construct(sprintf(
-            'Aryeo %d on %s: %s',
-            $status,
-            $path,
-            self::summarise($body, $fields),
-        ));
+        parent::__construct(sprintf('Aryeo %d on %s. %s', $status, $path,
+            [] === $fields ? 'Request failed.' : 'Validation failed. Check the submitted fields.'));
+    }
+
+    public function jsonSerialize(): array
+    {
+        return ['status' => $this->status, 'outcomeUnknown' => $this->outcomeUnknown];
     }
 
     /** @param array<string, list<string>> $fields */
@@ -74,26 +80,6 @@ final class HttpException extends AryeoException
     public function isRetryable(): bool
     {
         return !$this->outcomeUnknown && (429 === $this->status || ($this->status >= 500 && $this->status < 600));
-    }
-
-    /** @param array<string, list<string>> $fields */
-    private static function summarise(string $body, array $fields): string
-    {
-        if ([] !== $fields) {
-            $parts = [];
-            foreach ($fields as $field => $messages) {
-                $parts[] = $field.': '.implode(' ', $messages);
-            }
-
-            return implode('; ', $parts);
-        }
-
-        $trimmed = trim($body);
-        if ('' === $trimmed) {
-            return 'no response body';
-        }
-
-        return mb_strlen($trimmed) > 300 ? mb_substr($trimmed, 0, 300).'...' : $trimmed;
     }
 }
 

@@ -954,7 +954,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     "name": "orders_deliver",
     "operationId": "orders.deliver",
-    "description": "Publishes the listing and emails the agent. WRITE. Publishes the Aryeo listing and emails the agent. They see it within seconds and it cannot be recalled. Review the target details before acting. Set confirm to the target's number as an acknowledgement. The server checks only that it is nonempty; it does not verify the target. This route is described from production usage and has not been exercised by the SDK authors.",
+    "description": "Publishes the listing and emails the agent. WRITE. Publishes the Aryeo listing and emails the agent. They see it within seconds and it cannot be recalled. Review the target details before acting. Set confirm to the current order number. The client reads the order before submitting this write. This route is described from production usage and has not been exercised by the SDK authors.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1206,7 +1206,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     "name": "payroll_items_create",
     "operationId": "payroll.items.create",
-    "description": "Records a pay run item against an order and a team member. Aryeo renders neither newlines nor HTML in the title, so multi-line narrative has to use a visual separator. WRITE. Records money owed against a real order and a real person. Review the target details before acting. Set confirm to the target's number as an acknowledgement. The server checks only that it is nonempty; it does not verify the target. This route is described from production usage and has not been exercised by the SDK authors.",
+    "description": "Records a pay run item against an order and a team member. Aryeo renders neither newlines nor HTML in the title, so multi-line narrative has to use a visual separator. WRITE. Records money owed against a real order and a real person. Review the target details before acting. Set confirm to the current order number. The client reads the order before submitting this write. This route is described from production usage and has not been exercised by the SDK authors.",
     "inputSchema": {
       "type": "object",
       "properties": {

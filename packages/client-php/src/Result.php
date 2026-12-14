@@ -27,8 +27,8 @@ final class Result implements \JsonSerializable
     }
 
     /**
-     * True when a scan hit its bound before the collection ended. The result is
-     * then incomplete and must not be presented as the whole set.
+     * True when page limits, missing identities or inconsistent metadata
+     * prevent the client from establishing complete coverage.
      */
     public function isTruncated(): bool
     {

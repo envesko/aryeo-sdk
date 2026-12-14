@@ -184,7 +184,7 @@ function bodyArguments(id, op) {
   return Object.entries(op.body ?? {}).map(([name, spec]) => {
     const arg = namedArgument([name, spec]);
     // Preserve the original value for numeric validation even for weak PHP callers.
-    const validateInCore = orderItem || (id === "payroll.items.update" && name === "amount");
+    const validateInCore = orderItem || (id.startsWith("payroll.items.") && name === "amount");
     if (arg.type === "int" && validateInCore) arg.type = "mixed";
     return { ...arg, omitDefault: orderItem, nullable: spec.nullable };
   });
@@ -223,7 +223,7 @@ function emitMethod({ id, op, parts }) {
   const pairs = args.map((a) => `'${a.name}' => $${a.name}`).join(",\n            ");
   const absent = args.some((a) => a.omitDefault && !a.required) ? "Omitted::Value" : "null";
 
-  const docblock = methodDocblock(op, id === "payroll.items.update");
+  const docblock = methodDocblock(op, id.startsWith("payroll.items.") && Boolean(op.body?.amount));
 
   return (
     `${docblock}    public function ${methodName}(${signature}): \\Envesko\\Aryeo\\Result\n` +
