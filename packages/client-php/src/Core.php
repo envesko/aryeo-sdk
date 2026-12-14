@@ -105,14 +105,7 @@ final class Core
         $orderItem = str_starts_with($operation, 'orderItems.');
         $body = self::requestBody($descriptor, $params, $orderItem);
         $payload = null !== $body ? json_encode($body, \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR) : null;
-        $key = match ($operation) {
-            'payroll.items.create', 'orderItems.create' => $path.'/'.$params['order_id'],
-            default => $path,
-        };
-        if (isset($this->pending[$key])) {
-            throw new AryeoException('A write to this target is already in progress.');
-        }
-        $this->pending[$key] = true;
+        $key = $this->claimWriteTarget($operation, $path, $params);
         try {
             if ('orders.deliver' === $operation || 'payroll.items.create' === $operation) {
                 $this->verifyOrder($operation, $params);
@@ -124,8 +117,29 @@ final class Core
             }
             return self::writeResult($response, $path, $body, $operation, $params['orderId'] ?? null);
         } finally {
-            unset($this->pending[$key]);
+            if (null !== $key) {
+                unset($this->pending[$key]);
+            }
         }
+    }
+
+    private function claimWriteTarget(string $operation, string $path, array $params): ?string
+    {
+        // A collection URL alone cannot identify which record a create targets.
+        $key = match ($operation) {
+            'payroll.items.create', 'orderItems.create' => $operation.'/'.$params['order_id'],
+            'orders.deliver', 'orderItems.update', 'orderItems.delete',
+            'payroll.items.update', 'payroll.items.delete' => $path,
+            default => null,
+        };
+        if (null === $key) {
+            return null;
+        }
+        if (isset($this->pending[$key])) {
+            throw new AryeoException('A write to this target is already in progress.');
+        }
+        $this->pending[$key] = true;
+        return $key;
     }
 
     private function verifyOrder(string $operation, array $params): void

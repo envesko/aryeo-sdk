@@ -43,7 +43,8 @@ final class HttpException extends AryeoException implements \JsonSerializable
                 return;
             }
             if (str_starts_with($path, '/payroll/')) {
-                parent::__construct('The payroll write outcome is unknown. List the order\'s payroll items and reconcile the change before retrying.');
+                parent::__construct('The payroll write outcome is unknown. To reconcile it before retrying, list every page '
+                    .'of payroll items for this order using orderIds and include: ["order", "company_team_member"].');
                 return;
             }
             parent::__construct('The write outcome is unknown. Reconcile the target before retrying.');

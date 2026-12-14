@@ -54,7 +54,8 @@ export class AryeoWriteOutcomeError extends AryeoError {
   readonly outcomeUnknown = true;
   constructor(readonly operation: string, readonly status?: number) {
     const guidance = operation === "payroll.items.create"
-      ? "List all pages of payroll items filtered by orderIds for this order. Compare the team member, amount, date and title before retrying. If the result is unclear, do not resubmit."
+      ? 'List all pages of payroll items for this order using orderIds and include: ["order", "company_team_member"]. ' +
+        'Compare the team member ID, amount, submitted date and title. Do not resubmit if a match exists or the result is unclear.'
       : "Check the order before retrying.";
     super(`Aryeo may have applied ${operation}. ${guidance}`);
   }

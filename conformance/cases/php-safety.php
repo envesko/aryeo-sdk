@@ -62,6 +62,10 @@ foreach (['payroll.items.create' => $createPay, 'orders.deliver' => $delivery] a
         check($op.' should report a failure', false);
     } catch (HttpException $e) {
         check($op.' reports uncertainty without retrying', $e->outcomeUnknown && !$e->isRetryable() && 1 === $writes);
+        if ('payroll.items.create' === $op) {
+            check('reconciliation loads the order and payee', str_contains($e->getMessage(), 'orderIds')
+                && str_contains($e->getMessage(), 'include') && str_contains($e->getMessage(), 'company_team_member'));
+        }
     }
     $status = 201;
     $core->call($op, $args);
@@ -94,6 +98,28 @@ check('overlapping delete is blocked before transport', throws(static fn () =>
 $edit->resume();
 $concurrent->call('payroll.items.delete', $target);
 check('completed edit releases the target', $edit->isTerminated() && 2 === $calls);
+
+$bodies = [];
+$shared = new Client(new Core('fixture', ['sender' => static function ($method, $url, $headers, $payload) use (&$bodies) {
+    $bodies[] = json_decode($payload, true, 512, JSON_THROW_ON_ERROR);
+    if (1 === count($bodies)) {
+        Fiber::suspend();
+    }
+    return ['status' => 201, 'body' => '{"status":"success"}'];
+}]));
+foreach ([
+    'email' => [static fn ($email) => $shared->customers()->create('Test', 'Account', $email, $email),
+        'first@example.invalid', 'second@example.invalid'],
+    'order_id' => [static fn ($id) => $shared->appointments()->create($id, '2026-12-15T14:00:00Z', '2026-12-15T15:00:00Z', '1234'),
+        $order, '00000000-0000-4000-8000-000000000004'],
+] as $field => [$create, $first, $second]) {
+    $bodies = [];
+    $pending = new Fiber($create);
+    $pending->start($first);
+    $blocked = throws(static fn () => $create($second), AryeoException::class);
+    $pending->resume();
+    check('independent creates with different '.$field.' can overlap', !$blocked && [$first, $second] === array_column($bodies, $field));
+}
 
 $line = ['order_id' => $order, 'product_variant_id' => $member, 'confirm' => $order];
 foreach ([

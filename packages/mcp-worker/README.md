@@ -233,7 +233,7 @@ For `orders_deliver` and `payroll_items_create`, supply the current order number
 
 Simultaneous calls sharing one Worker environment can detect overlapping writes. Separate isolates and deployments can still submit the same operation. Reconcile an uncertain outcome before trying again.
 
-If a payroll creation times out or returns an uncertain result, call `payroll_items_list` with the order ID in `orderIds`. Check every page for the team member, amount, submitted date and title. Order details alone cannot confirm a payout. If the result is unclear, do not resubmit it.
+If a payroll creation times out or returns an uncertain result, call `payroll_items_list` with the order ID in `orderIds` and `include: ["order", "company_team_member"]`. Check every page for the team member ID, amount, submitted date and title. Order details alone cannot confirm a payout. Do not resubmit if a match exists or the result is unclear.
 
 ```
 appointments_cancel   appointments_create   appointments_reschedule

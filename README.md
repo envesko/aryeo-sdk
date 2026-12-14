@@ -127,7 +127,7 @@ To verify a write, call `GET /v1/payroll/pay-run-items` with `filter[order_ids][
 
 The SDK sends an absolute amount without a version precondition. When several writers can edit the same item, coordinate those edits and read the current fields before calculating a new payout. The dev test did not establish how Aryeo handles concurrent updates.
 
-If the SDK reports an unknown outcome, Aryeo may already have applied the write. List the order's payroll again before retrying. For an update, compare the amount on the original item ID. For a deletion, check the complete list for that ID.
+If the SDK reports an unknown outcome, Aryeo may already have applied the write. List every page of payroll items for that order using `orderIds` and `include: ["order", "company_team_member"]`. For a create, compare the team member ID, amount, submitted date and title. Do not resubmit if a match exists or the result is unclear. For an update, compare the amount on the original item ID. For a deletion, check the complete list for that ID.
 
 ## Repository
 
