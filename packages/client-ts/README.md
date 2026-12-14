@@ -42,7 +42,9 @@ Writes require confirmation. To add a tag, pass the order number and the tag ID.
 await aryeo.orders.tags.add({ orderId, tag_id: tagId, confirm: String(order.number) });
 ```
 
-For delivery and payroll creation, the client reads the order and checks `confirm` against its current number. Payroll creation also reads the team member and rejects conflicting company IDs. Verify ownership separately when the API omits those IDs. If either write raises `AryeoWriteOutcomeError`, check Aryeo before submitting it again. Concurrent writers using different clients need their own coordination.
+For delivery and payroll creation, the client reads the order and checks `confirm` against its current number. Payroll creation also reads the team member and rejects conflicting company IDs. Verify ownership separately when the API omits those IDs. Concurrent writers using different clients need their own coordination.
+
+If `AryeoWriteOutcomeError` follows delivery, check the order's delivery status. For an uncertain payroll creation, use `aryeo.payroll.items.list({ orderIds: [orderId], include: ["order", "company_team_member"] })`. Check every page for the team member, amount, submitted date and title. If you cannot rule out a matching payout, do not resubmit it.
 
 Unsupported read filters throw `AryeoIgnoredFilterError`. A truncated scan can contain valid matches but cannot establish absence. Keep `AryeoHttpError.body` and `.fields` private because these diagnostics may contain customer data.
 

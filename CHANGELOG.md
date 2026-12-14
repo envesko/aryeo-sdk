@@ -8,6 +8,7 @@ Support for a new Aryeo API generation is a minor release when the existing clie
 
 ### Changed
 
+- Use Node.js 22.19.0 or newer for the source workspace and Worker deployment. The updated Wrangler CLI requires this minimum.
 - Confirm delivery and payroll creation with the current order number. Both operations now require read access to the order. Payroll creation also checks the team member and rejects conflicting company IDs.
 - Reject unsupported filters on reads. A client-side scan reports an incomplete result when rows repeat, required relationships are missing or pagination cannot establish coverage.
 

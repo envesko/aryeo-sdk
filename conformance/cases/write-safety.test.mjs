@@ -54,7 +54,10 @@ describe("order and payee identity", () => {
       assert.equal(success.calls.filter(c => c.method === "POST").length, 1);
       for (const failure of [() => new Response("", { status: 503 }), () => { throw new Error("connection lost"); }]) {
         const { client, calls } = fixture(failure);
-        await assert.rejects(client.core.call(op, args), { retryable: false, outcomeUnknown: true });
+        const guidance = op === "payroll.items.create" ? /list.*payroll items.*orderIds/i : /check the order/i;
+        await assert.rejects(client.core.call(op, args), {
+          operation: op, retryable: false, outcomeUnknown: true, message: guidance,
+        });
         assert.equal(calls.filter(c => c.method === "POST").length, 1);
       }
     }

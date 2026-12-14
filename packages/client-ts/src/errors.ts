@@ -53,7 +53,10 @@ export class AryeoWriteOutcomeError extends AryeoError {
   readonly retryable = false;
   readonly outcomeUnknown = true;
   constructor(readonly operation: string, readonly status?: number) {
-    super(`Aryeo may have applied ${operation}. Check the order before retrying.`);
+    const guidance = operation === "payroll.items.create"
+      ? "List all pages of payroll items filtered by orderIds for this order. Compare the team member, amount, date and title before retrying. If the result is unclear, do not resubmit."
+      : "Check the order before retrying.";
+    super(`Aryeo may have applied ${operation}. ${guidance}`);
   }
 }
 
