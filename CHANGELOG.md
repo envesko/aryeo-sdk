@@ -6,10 +6,13 @@ Support for a new Aryeo API generation is a minor release when the existing clie
 
 ## Unreleased
 
+## [0.4.0] - 2026-12-14
+
 ### Changed
 
 - Use Node.js 22.19.0 or newer for the source workspace and Worker deployment. The updated Wrangler CLI requires this minimum.
-- Confirm delivery and payroll creation with the current order number. Both operations now require read access to the order. Payroll creation also checks the team member and rejects conflicting company IDs.
+- Pass the current order number as a string in `confirm` for delivery and payroll creation. Both operations now require order read access. Payroll creation also requires team member read access and rejects conflicting company IDs.
+- Submit payroll items for the same order one at a time, even for different contractors. A client rejects a second create while the first is in progress.
 - Reject unsupported filters on reads. A client-side scan reports an incomplete result when rows repeat, required relationships are missing or pagination cannot establish coverage.
 
 ### Fixed
@@ -49,6 +52,7 @@ Support for a new Aryeo API generation is a minor release when the existing clie
 - Added confirmation checks for writes, a manifest validator, conformance tests and a credential scanner for the scrubbed API evidence.
 - Added a security policy, code of conduct, issue and pull request templates, dependency updates and code ownership rules.
 
+[0.4.0]: https://github.com/envesko/aryeo-sdk/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/envesko/aryeo-sdk/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/envesko/aryeo-sdk/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/envesko/aryeo-sdk/tree/v0.1.0
