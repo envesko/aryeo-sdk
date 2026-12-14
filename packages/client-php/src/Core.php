@@ -29,6 +29,8 @@ final class Core
     private int $maxDelayMs;
     private int $timeoutSeconds;
     private int $scanMaxPages;
+    /** @var array<string,true> Active calls on this client, including suspended fibers. */
+    private array $pending = [];
 
     /** @var (callable(string, string, array<string,string>, ?string): array{status:int, body:string})|null */
     private $sender;
@@ -74,18 +76,8 @@ final class Core
             throw new UnavailableOperationException($operationId, $descriptor['availability']);
         }
 
-        if (($descriptor['mutates'] ?? false)
-            && !\is_string($params['confirm'] ?? null)) {
-            throw new ConfirmationRequiredException($operationId, $descriptor['confirmField'] ?? 'identifier');
-        }
-
-        $payrollItemWrite = \in_array($operationId, ['payroll.items.update', 'payroll.items.delete'], true);
-        $orderItemWrite = str_starts_with($operationId, 'orderItems.') && ($descriptor['mutates'] ?? false);
-        if ($payrollItemWrite) {
-            self::validatePayrollItemWrite($operationId, $params);
-        }
-        if ($orderItemWrite) {
-            self::validateOrderItemWrite($operationId, $descriptor, $params);
+        if ($descriptor['mutates'] ?? false) {
+            self::confirmWrite($operationId, $descriptor, $params);
         }
 
         [$path, $used] = $this->buildPath($descriptor['path'], $params);
@@ -93,22 +85,90 @@ final class Core
 
         [$query, $clientSide] = $this->buildQuery($operationId, $descriptor, $rest);
 
-        $body = self::requestBody($descriptor, $rest, $orderItemWrite);
-
-        if ([] === $clientSide) {
-            $data = $this->request(
-                $descriptor['method'],
-                $path,
-                $query,
-                $body,
-                [] !== $used && 'GET' === $descriptor['method'],
-                $payrollItemWrite || $orderItemWrite ? $params['confirm'] : null,
-            );
-
-            return new Result($data, ['serverSideFiltered' => true]);
+        if ([] !== $clientSide) {
+            if ('orders.list' === $operationId && isset($clientSide['listingId'])) {
+                $includes = $params['include'] ?? [];
+                $includes[] = 'listing';
+                $query['include'] = implode(',', array_unique($includes));
+            }
+            return $this->scan($operationId, $descriptor, $path, $query, $clientSide);
         }
 
-        return $this->scan($operationId, $descriptor, $path, $query, $clientSide);
+        $data = 'GET' === $descriptor['method']
+            ? $this->read($path, $query, [] !== $used)
+            : $this->write($operationId, $path, $params, $descriptor);
+        return new Result($data, ['serverSideFiltered' => true]);
+    }
+
+    private function write(string $operation, string $path, array $params, array $descriptor): array
+    {
+        $orderItem = str_starts_with($operation, 'orderItems.');
+        $body = self::requestBody($descriptor, $params, $orderItem);
+        $payload = null !== $body ? json_encode($body, \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR) : null;
+        $key = $this->claimWriteTarget($operation, $path, $params);
+        try {
+            if ('orders.deliver' === $operation || 'payroll.items.create' === $operation) {
+                $this->verifyOrder($operation, $params);
+            }
+            $method = $descriptor['method'];
+            $response = $this->sendWrite($method, $this->baseUrl.$path, $payload, $path);
+            if ($orderItem || 'payRunItemId' === $descriptor['confirmField']) {
+                return self::confirmedItemResult($response, $method, $path, $params['confirm'], $body);
+            }
+            return self::writeResult($response, $path, $body, $operation, $params['orderId'] ?? null);
+        } finally {
+            if (null !== $key) {
+                unset($this->pending[$key]);
+            }
+        }
+    }
+
+    private function claimWriteTarget(string $operation, string $path, array $params): ?string
+    {
+        // A collection URL alone cannot identify which record a create targets.
+        $key = match ($operation) {
+            'payroll.items.create', 'orderItems.create' => $operation.'/'.$params['order_id'],
+            'orders.deliver', 'orderItems.update', 'orderItems.delete',
+            'payroll.items.update', 'payroll.items.delete' => $path,
+            default => null,
+        };
+        if (null === $key) {
+            return null;
+        }
+        if (isset($this->pending[$key])) {
+            throw new AryeoException('A write to this target is already in progress.');
+        }
+        $this->pending[$key] = true;
+        return $key;
+    }
+
+    private function verifyOrder(string $operation, array $params): void
+    {
+        $orderId = 'orders.deliver' === $operation ? $params['orderId'] : $params['order_id'];
+        if (!self::isUuid($orderId)) {
+            throw new \InvalidArgumentException('The order ID must be a UUID.');
+        }
+        $order = $this->readTarget('orders.get', 'orderId', $orderId);
+        $number = $order['number'] ?? null;
+        $valid = \is_int($number) || \is_string($number);
+        if (!$valid || (string) $number !== $params['confirm']) {
+            throw new ConfirmationRequiredException($operation, 'number');
+        }
+        if ('payroll.items.create' !== $operation) {
+            return;
+        }
+        $member = $this->readTarget('companyTeamMembers.get', 'memberId', $params['company_team_member_id']);
+        PayrollValidation::verifyCompanies($order, $member);
+    }
+
+    private function readTarget(string $operation, string $field, string $id): array
+    {
+        $result = $this->call($operation, [$field => $id])->data;
+        $failed = array_key_exists('status', $result) && 'success' !== $result['status'];
+        if ($failed || ($result['data']['id'] ?? null) !== $id) {
+            throw new ConfirmationRequiredException($operation, 'id');
+        }
+        return $result['data'];
     }
 
     /** @param array<string, mixed> $params */
@@ -120,6 +180,20 @@ final class Core
         $itemId = $params['item_ids'] ?? null;
         if (!self::isUuid($itemId)) {
             throw new \InvalidArgumentException('item_ids must be one UUID string');
+        }
+    }
+
+    private static function confirmWrite(string $operation, array $descriptor, array $params): void
+    {
+        $confirmation = $params['confirm'] ?? null;
+        if (!\is_string($confirmation) || '' === trim($confirmation)) {
+            throw new ConfirmationRequiredException($operation, $descriptor['confirmField'] ?? 'identifier');
+        }
+        if (str_starts_with($operation, 'orderItems.')) {
+            self::validateOrderItemWrite($operation, $descriptor, $params);
+        }
+        if (str_starts_with($operation, 'payroll.items.')) {
+            self::validatePayrollItemWrite($operation, $params);
         }
     }
 
@@ -172,15 +246,19 @@ final class Core
         if (null === $value && ($rule['nullable'] ?? false)) {
             return;
         }
-        $valid = match ($rule['type']) {
+        if (!self::validFieldValue($rule, $value)) {
+            throw new \InvalidArgumentException('Invalid order item field: '.$field);
+        }
+    }
+
+    private static function validFieldValue(array $rule, mixed $value): bool
+    {
+        return match ($rule['type']) {
             'uuid' => self::isUuid($value),
             'integer', 'money' => \is_int($value) && $value >= $rule['min'] && $value <= ($rule['max'] ?? PHP_INT_MAX),
             'string' => \is_string($value) && mb_strlen($value, 'UTF-8') <= ($rule['maxLength'] ?? PHP_INT_MAX),
             default => false,
         };
-        if (!$valid) {
-            throw new \InvalidArgumentException('Invalid order item field: '.$field);
-        }
     }
 
     private static function validateItemAlternatives(array $alternatives, array $body): void
@@ -197,7 +275,9 @@ final class Core
     /** @param array<string, mixed> $params */
     private static function validatePayrollItemWrite(string $operationId, array $params): void
     {
-        self::confirmTargetUuid($operationId, 'payRunItemId', $params);
+        if ('payroll.items.create' !== $operationId) {
+            self::confirmTargetUuid($operationId, 'payRunItemId', $params);
+        }
         if ('payroll.items.delete' === $operationId) {
             return;
         }
@@ -206,15 +286,7 @@ final class Core
                 throw new \InvalidArgumentException($field.' must be one UUID string.');
             }
         }
-        if (!\is_string($params['title'] ?? null) || '' === trim($params['title'])) {
-            throw new \InvalidArgumentException('title must be a nonempty string.');
-        }
-        if (!\is_int($params['amount'] ?? null)) {
-            throw new \InvalidArgumentException('amount must be an integer in cents.');
-        }
-        if (!\is_string($params['submitted_date'] ?? null) || 1 !== preg_match('/^\d{4}-\d{2}-\d{2}$/D', $params['submitted_date'])) {
-            throw new \InvalidArgumentException('submitted_date must use YYYY-MM-DD.');
-        }
+        PayrollValidation::check($params);
     }
 
     /**
@@ -234,59 +306,16 @@ final class Core
         array $clientSide,
     ): Result {
         $perPage = $descriptor['perPageMax'] ?? Operations::PER_PAGE_MAX;
-        $matched = [];
-        $scanned = 0;
-        $pages = 0;
-        $lastPage = 1;
-
-        for ($page = 1; $page <= $this->scanMaxPages; ++$page) {
-            $response = $this->request(
-                'GET',
-                $path,
-                $query + ['page' => (string) $page, 'per_page' => (string) $perPage],
-                null,
-                false,
-            );
-
-            $items = $response['data'] ?? [];
-            $scanned += \count($items);
-            $pages = $page;
-            $lastPage = $response['meta']['last_page'] ?? $page;
-
-            foreach ($items as $item) {
-                foreach ($clientSide as $name => $value) {
-                    if (!self::matches($item, $name, $value)) {
-                        continue 2;
-                    }
-                }
-                $matched[] = $item;
-            }
-
-            if ($page >= $lastPage || [] === $items) {
+        $scan = new FilteredScan($clientSide);
+        $page = 0;
+        while ($page < $this->scanMaxPages) {
+            ++$page;
+            $paging = ['page' => (string) $page, 'per_page' => (string) $perPage];
+            if (!$scan->accept($this->read($path, $paging + $query, false), $page)) {
                 break;
             }
         }
-
-        $truncated = $lastPage > $pages;
-        $names = array_keys($clientSide);
-
-        return new Result($matched, [
-            'serverSideFiltered' => false,
-            'appliedInClient' => $names,
-            'recordsScanned' => $scanned,
-            'recordsMatched' => \count($matched),
-            'pagesScanned' => $pages,
-            'scanLimit' => $this->scanMaxPages * $perPage,
-            'truncated' => $truncated,
-            'note' => sprintf(
-                'Aryeo does not filter %s by %s, so it was applied here over a bounded scan.%s',
-                $operationId,
-                implode(', ', $names),
-                $truncated
-                    ? ' The scan reached its bound before the collection ended, so this result is INCOMPLETE.'
-                    : '',
-            ),
-        ]);
+        return $scan->result($operationId, $page, $this->scanMaxPages * $perPage);
     }
 
     /**
@@ -329,42 +358,44 @@ final class Core
 
             if (isset($filters[$name])) {
                 $filter = $filters[$name];
-
-                if ('rejected' === $filter['state']) {
-                    throw new IgnoredFilterException($operationId, $name, $filter['useInstead'] ?? null);
-                }
-
-                if ('ignored' === $filter['state']) {
-                    // Never send it: the API would take it and return everything.
-                    if ('client-side' === ($filter['strategy'] ?? null)) {
-                        $clientSide[$name] = $value;
-
-                        continue;
-                    }
-
-                    throw new IgnoredFilterException($operationId, $name, $filter['useInstead'] ?? null);
-                }
-
-                if (!isset($filter['wire'])) {
+                if ('ignored' === $filter['state'] && 'client-side' === ($filter['strategy'] ?? null)) {
+                    $clientSide[$name] = $value;
                     continue;
                 }
-
-                if (\is_array($value)) {
-                    foreach (array_values($value) as $i => $item) {
-                        $query[sprintf('%s[%d]', $filter['wire'], $i)] = self::filterValue($item);
-                    }
-                } else {
-                    $query[$filter['wire']] = self::filterValue($value);
+                if (\in_array($filter['state'], ['rejected', 'ignored'], true)) {
+                    throw new IgnoredFilterException($operationId, $name, $filter['useInstead'] ?? null);
                 }
-
+                if (isset($filter['wire'])) {
+                    $query += self::filterQuery($filter['wire'], $value);
+                }
                 continue;
             }
 
             if (\in_array($name, $descriptor['params'] ?? [], true)) {
                 $query[$name] = (string) $value;
+            } elseif ('GET' === $descriptor['method']) {
+                throw new IgnoredFilterException($operationId, (string) $name);
             }
         }
 
+        return [$query + self::queryOptions($params, $descriptor), $clientSide];
+    }
+
+    private static function filterQuery(string $wire, mixed $value): array
+    {
+        if (!\is_array($value)) {
+            return [$wire => self::filterValue($value)];
+        }
+        $query = [];
+        foreach (array_values($value) as $i => $item) {
+            $query[sprintf('%s[%d]', $wire, $i)] = self::filterValue($item);
+        }
+        return $query;
+    }
+
+    private static function queryOptions(array $params, array $descriptor): array
+    {
+        $query = [];
         if (\is_array($params['include'] ?? null) && [] !== $params['include']) {
             $query['include'] = implode(',', $params['include']);
         }
@@ -381,7 +412,7 @@ final class Core
             $query['per_page'] = (string) min($params['perPage'], $max);
         }
 
-        return [$query, $clientSide];
+        return $query;
     }
 
     /**
@@ -412,25 +443,11 @@ final class Core
     }
 
     /** @param array<string, string> $query */
-    private function request(
-        string $method,
-        string $path,
-        array $query,
-        ?array $body,
-        bool $expectExisting,
-        ?string $confirmedTarget = null,
-    ): array {
+    private function read(string $path, array $query, bool $expectExisting): array
+    {
         $url = $this->baseUrl.$path.([] !== $query ? '?'.http_build_query($query) : '');
-        $payload = null !== $body ? json_encode($body, \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR) : null;
-
-        if (null !== $confirmedTarget) {
-            $response = $this->sendItemWrite($method, $url, $payload, $path);
-            return self::confirmedItemResult($response, $method, $path, $confirmedTarget, $body);
-        }
-
-        $lastException = null;
         for ($attempt = 1; $attempt <= $this->maxAttempts; ++$attempt) {
-            $result = $this->send($method, $url, $payload);
+            $result = $this->send('GET', $url, null);
             $status = $result['status'];
             $responseBody = $result['body'];
 
@@ -452,14 +469,57 @@ final class Core
                 throw $exception;
             }
 
-            $lastException = $exception;
             usleep(min($this->baseDelayMs * 2 ** ($attempt - 1), $this->maxDelayMs) * 1000);
         }
 
-        throw $lastException ?? new AryeoException('Request failed with no response.');
+        throw new AryeoException('Request failed with no response.');
     }
 
-    private function sendItemWrite(string $method, string $url, ?string $payload, string $path): array
+    private static function writeResult(array $response, string $path, ?array $sent, string $operation, ?string $orderId): array
+    {
+        ['status' => $status, 'body' => $body] = $response;
+        if ($status < 200 || $status >= 300) {
+            throw HttpException::forItemWriteFailure($status, $path, $body, self::fieldErrors($body));
+        }
+        $emptyAllowed = match ($operation) {
+            'payroll.items.create' => false,
+            'orders.deliver' => 204 === $status,
+            default => true,
+        };
+        if ('' === $body && $emptyAllowed) {
+            return [];
+        }
+        $decoded = json_decode($body, true);
+        if (!\is_array($decoded)) {
+            throw HttpException::forItemWriteFailure($status, $path);
+        }
+        $data = $decoded['data'] ?? null;
+        $valid = match ($operation) {
+            'payroll.items.create' => self::createdPayrollItemMatches($sent, $data),
+            'orders.deliver' => WriteAcknowledgement::deliveryMatches($orderId, $data),
+            default => null,
+        };
+        if (null === $valid) {
+            return $decoded;
+        }
+        if (!$valid || 'success' !== ($decoded['status'] ?? null)) {
+            throw HttpException::forItemWriteFailure($status, $path);
+        }
+        return $decoded;
+    }
+
+    private static function createdPayrollItemMatches(array $sent, mixed $data): bool
+    {
+        if (!self::isUuid($data['id'] ?? null)) {
+            return false;
+        }
+        if (array_key_exists('amount', $data) && $sent['amount'] !== $data['amount']) {
+            return false;
+        }
+        return WriteAcknowledgement::matchesLinks($sent, $data);
+    }
+
+    private function sendWrite(string $method, string $url, ?string $payload, string $path): array
     {
         try {
             return $this->send($method, $url, $payload);
@@ -496,31 +556,13 @@ final class Core
         if (!$validId || 'success' !== ($decoded['status'] ?? null)) {
             throw HttpException::forItemWriteFailure($status, $path, $body, self::fieldErrors($body));
         }
-        if (!self::matchesItemWrite($path, $sent, $decoded['data'])) {
+        if (!WriteAcknowledgement::matchesItemWrite($path, $sent, $decoded['data'])) {
             throw HttpException::forItemWriteFailure($status, $path, $body);
         }
         return $decoded;
     }
 
-    private static function matchesItemWrite(string $path, array $sent, array $received): bool
-    {
-        $expected = array_intersect_key($sent, array_flip(['amount', 'quantity', 'unit_price_amount']));
-        if (str_starts_with($path, '/order-items')) {
-            // Some item representations omit optional fields. Compare them when returned.
-            $optional = array_flip(['title', 'subtitle', 'description', 'duration']);
-            $expected += array_intersect_key($sent, $received, $optional);
-        }
-        foreach ($expected as $field => $value) {
-            if ($value !== ($received[$field] ?? null)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * @return array{status: int, body: string}
-     */
+    /** @return array{status: int, body: string} */
     private function send(string $method, string $url, ?string $payload): array
     {
         $headers = ['Authorization' => 'Bearer '.$this->apiKey, 'Accept' => 'application/json'];
@@ -602,33 +644,5 @@ final class Core
         }
 
         return $out;
-    }
-
-    /** Compare a caller value against a record field, including nested ids. */
-    private static function matches(mixed $item, string $name, mixed $value): bool
-    {
-        if (!\is_array($item)) {
-            return false;
-        }
-
-        // listingId -> listing.id, orderId -> order.id, and so on.
-        if (str_ends_with($name, 'Id')) {
-            $relation = self::toSnake(substr($name, 0, -2));
-            if (\is_array($item[$relation] ?? null)) {
-                return ($item[$relation]['id'] ?? null) === $value;
-            }
-        }
-
-        $direct = $item[self::toSnake($name)] ?? null;
-        if (\is_string($direct) && \is_string($value)) {
-            return mb_strtolower($direct) === mb_strtolower($value);
-        }
-
-        return $direct === $value;
-    }
-
-    private static function toSnake(string $value): string
-    {
-        return strtolower((string) preg_replace('/([A-Z])/', '_$1', $value));
     }
 }

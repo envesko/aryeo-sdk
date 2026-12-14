@@ -8,6 +8,9 @@ import {
   AryeoUnavailableOperationError,
 } from "./errors.js";
 import { buildPath, buildQuery, isUuid } from "./query.js";
+import { validatePayroll, verifyCompanies, type Target } from "./payroll-validation.js";
+import { FilteredScan } from "./filtered-scan.js";
+import type { ScanPage } from "./scan-coverage.js";
 import { Transport, type TransportOptions } from "./transport.js";
 import {
   BASE_URL,
@@ -35,8 +38,8 @@ export interface ResultMeta {
   pagesScanned?: number;
   scanLimit?: number;
   /**
-   * True when the scan hit its bound before exhausting the collection. The
-   * result is then incomplete and must not be presented as the whole set.
+   * True when a page limit, missing identity or inconsistent metadata prevents
+   * the client from establishing complete coverage.
    */
   truncated?: boolean;
   note?: string;
@@ -47,14 +50,10 @@ export interface Result<T> {
   meta: ResultMeta & Record<string, unknown>;
 }
 
-interface Page {
-  data?: unknown[];
-  meta?: { current_page?: number; last_page?: number; total?: number };
-}
-
 export class AryeoCore {
   readonly #transport: Transport;
   readonly #scanMaxPages: number;
+  readonly #pending = new Set<string>();
 
   constructor(options: ClientOptions) {
     const { baseUrl, scanMaxPages, ...rest } = options;
@@ -75,7 +74,7 @@ export class AryeoCore {
     operationId: OperationId,
     paramsIn: object = {},
   ): Promise<Result<T>> {
-    const params = paramsIn as Record<string, unknown>;
+    const params = { ...paramsIn } as Record<string, unknown>;
     const descriptor = this.descriptorFor(operationId);
 
     if (operationId === "scheduling.itemGroupings.list") {
@@ -93,7 +92,7 @@ export class AryeoCore {
     if (descriptor.mutates) {
       const field = descriptor.confirmField ?? "identifier";
       const confirmation = params["confirm"];
-      if (typeof confirmation !== "string" || confirmation.length === 0 ||
+      if (typeof confirmation !== "string" || !confirmation.trim() ||
           ((descriptor.confirmInBody || descriptor.path.includes(`{${field}}`)) && confirmation !== params[field])) {
         throw new AryeoConfirmationError(operationId, field);
       }
@@ -109,7 +108,7 @@ export class AryeoCore {
     }
 
     const { path, used } = buildPath(descriptor.path, params);
-    const rest: Record<string, unknown> = {};
+    const rest: Record<string, unknown> = Object.create(null);
     for (const [key, value] of Object.entries(params)) {
       if (!used.has(key)) rest[key] = value;
     }
@@ -124,22 +123,28 @@ export class AryeoCore {
         if (rest[key] !== undefined) body[key] = rest[key];
       }
       if (descriptor.writeFields) validateWriteBody(descriptor, body);
-      if (operationId === "payroll.items.update") validatePayrollUpdate(body);
+      if (operationId === "payroll.items.update" || operationId === "payroll.items.create") validatePayroll(body);
     }
 
     if (clientSide.length === 0) {
-      const response = await this.#transport.request<T>({
-        method: descriptor.method,
-        path,
-        query,
-        ...(orderItemWrite ? { orderItemTarget: params["confirm"] as string } : {}),
-        ...(descriptor.confirmField === "payRunItemId" ? { payRunItemId: params["payRunItemId"] as string } : {}),
-        ...(body ? { body } : {}),
-      });
-      return {
-        data: response,
-        meta: { serverSideFiltered: true },
-      };
+      const key = descriptor.mutates ? writeTarget(operationId, params) : undefined;
+      if (key && this.#pending.has(key)) throw new AryeoError("A write to this target is already in progress.");
+      if (key) this.#pending.add(key);
+      try {
+        const verifiedWrite = operationId === "orders.deliver" || operationId === "payroll.items.create"
+          ? { operation: operationId, orderId: await this.#verifyOrder(operationId, params) } as const
+          : undefined;
+        const data = await this.#transport.request<T>({
+          method: descriptor.method, path, query,
+          ...(orderItemWrite ? { orderItemTarget: params["confirm"] as string } : {}),
+          ...(descriptor.confirmField === "payRunItemId" ? { payRunItemId: params["payRunItemId"] as string } : {}),
+          ...(verifiedWrite ? { verifiedWrite } : {}),
+          ...(body ? { body } : {}),
+        });
+        return { data, meta: { serverSideFiltered: true } };
+      } finally {
+        if (key) this.#pending.delete(key);
+      }
     }
 
     if (operationId === "orders.list" && clientSide.some((filter) => filter.name === "listingId")) {
@@ -148,6 +153,32 @@ export class AryeoCore {
       query["include"] = [...includes].join(",");
     }
     return this.#scan<T>(operationId, descriptor, path, query, clientSide);
+  }
+
+  async #verifyOrder(operationId: string, params: Record<string, unknown>): Promise<string> {
+    const orderId = operationId === "orders.deliver" ? params.orderId : params.order_id;
+    if (!isUuid(orderId)) throw new AryeoError("The order ID must be a UUID.");
+    const order = await this.#readTarget("orders.get", { orderId }, orderId);
+    const number = order.number;
+    const valid = typeof number === "string" || Number.isSafeInteger(number);
+    if (!valid || String(number) !== params.confirm) {
+      throw new AryeoConfirmationError(operationId, "number");
+    }
+    if (operationId === "payroll.items.create") {
+      const memberId = params.company_team_member_id as string;
+      const member = await this.#readTarget("companyTeamMembers.get", { memberId }, memberId);
+      verifyCompanies(order, member);
+    }
+    return orderId;
+  }
+
+  async #readTarget(operation: OperationId, params: object, id: string) {
+    const { data: result } = await this.call<{ status?: string; data?: Target }>(operation, params);
+    const failed = result?.status !== undefined && result.status !== "success";
+    if (result?.data?.id !== id || failed) {
+      throw new AryeoConfirmationError(operation, "id");
+    }
+    return result.data;
   }
 
   /**
@@ -163,31 +194,18 @@ export class AryeoCore {
     clientSide: Array<{ name: string; value: unknown }>,
   ): Promise<Result<T>> {
     const perPage = descriptor.perPageMax ?? 100;
-    const matched: unknown[] = [];
-    let scanned = 0;
+    const scan = new FilteredScan(clientSide);
     let pages = 0;
-    let lastPage = 1;
-
-    for (let page = 1; page <= this.#scanMaxPages; page++) {
-      const response = await this.#transport.request<Page>({
+    while (pages < this.#scanMaxPages) {
+      pages++;
+      const response = await this.#transport.request<ScanPage>({
         method: "GET",
         path,
-        query: { ...query, page: String(page), per_page: String(perPage) },
+        query: { ...query, page: String(pages), per_page: String(perPage) },
       });
-
-      const items = response?.data ?? [];
-      scanned += items.length;
-      pages = page;
-      lastPage = response?.meta?.last_page ?? page;
-
-      for (const item of items) {
-        if (clientSide.every((f) => matches(item, f.name, f.value))) matched.push(item);
-      }
-
-      if (page >= lastPage || items.length === 0) break;
+      if (!scan.accept(response, pages)) break;
     }
-
-    const truncated = lastPage > pages;
+    const { matched, scanned, truncated } = scan;
     const names = clientSide.map((f) => f.name);
 
     return {
@@ -204,7 +222,7 @@ export class AryeoCore {
           `Aryeo does not filter ${operationId} by ${names.join(", ")}, so it was applied here ` +
           `over a bounded scan.` +
           (truncated
-            ? " The scan reached its bound before the collection ended, so this result is INCOMPLETE."
+            ? " The scan could not verify full coverage, so this result is INCOMPLETE."
             : ""),
       },
     };
@@ -233,38 +251,11 @@ function validateWriteBody(descriptor: OperationDescriptor, body: Record<string,
   }
 }
 
-function validatePayrollUpdate(body: Record<string, unknown>): void {
-  if (typeof body.title !== "string" || !body.title.trim()) throw new AryeoError("title is required");
-  if (typeof body.submitted_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.submitted_date)) {
-    throw new AryeoError("submitted_date must be YYYY-MM-DD");
-  }
-  for (const field of ["order_id", "company_team_member_id"]) {
-    if (!isUuid(body[field])) throw new AryeoError(`${field} must be one UUID string`);
-  }
-  if (!Number.isSafeInteger(body.amount)) throw new AryeoError("amount must be integer cents");
-}
-
-/** Compare a caller value against a record field, including nested ids. */
-function matches(item: unknown, name: string, value: unknown): boolean {
-  if (typeof item !== "object" || item === null) return false;
-  const record = item as Record<string, unknown>;
-
-  // listingId -> listing.id, orderId -> order.id, and so on.
-  const relation = name.replace(/Id$/, "");
-  if (name.endsWith("Id") && relation !== name) {
-    const nested = record[toSnake(relation)];
-    if (typeof nested === "object" && nested !== null) {
-      return (nested as Record<string, unknown>)["id"] === value;
-    }
-  }
-
-  const direct = record[toSnake(name)];
-  if (typeof direct === "string" && typeof value === "string") {
-    return direct.toLowerCase() === value.toLowerCase();
-  }
-  return direct === value;
-}
-
-function toSnake(value: string): string {
-  return value.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+function writeTarget(operation: string, params: Record<string, unknown>): string | undefined {
+  if (operation === "orders.deliver") return "delivery:" + params.orderId;
+  if (operation === "payroll.items.create") return "payroll:" + params.order_id;
+  if (operation === "orderItems.create") return "items:" + params.order_id;
+  if (operation.startsWith("payroll.items.")) return "pay-item:" + params.payRunItemId;
+  if (operation.startsWith("orderItems.")) return "order-item:" + params.orderItemId;
+  return undefined;
 }

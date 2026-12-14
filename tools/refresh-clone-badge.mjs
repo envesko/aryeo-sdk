@@ -1,7 +1,7 @@
 // Run with a GitHub CLI login that can read the SDK's traffic. Review the SVG
 // with the next docs PR. No token, daily breakdown or unique counts go in it.
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { closeSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 
 const { count, clones } = JSON.parse(execFileSync("gh", [
   "api", "--hostname", "github.com", "repos/envesko/aryeo-sdk/traffic/clones?per=day",
@@ -36,5 +36,19 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="250" height="20" rol
 </svg>
 `;
 
-writeFileSync(new URL("../.github/readme/clones.svg", import.meta.url), svg);
+// Only replace the published snapshot once the entire new SVG is on disk.
+const target = new URL("../.github/readme/clones.svg", import.meta.url);
+const pending = new URL("clones.svg.tmp", target);
+const fd = openSync(pending, "wx");
+try {
+  try {
+    writeFileSync(fd, svg);
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(pending, target);
+} catch (error) {
+  unlinkSync(pending);
+  throw error;
+}
 console.log(label);

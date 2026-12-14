@@ -12,6 +12,7 @@ export type { TransportOptions } from "./transport.js";
 export {
   AryeoError,
   AryeoHttpError,
+  AryeoWriteOutcomeError,
   AryeoPayrollWriteOutcomeError,
   AryeoOrderItemWriteOutcomeError,
   AryeoDeletedUpstreamError,

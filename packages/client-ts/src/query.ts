@@ -19,7 +19,7 @@ const ISO_DATE_LIKE = /^\d{4}-\d{2}-\d{2}([T ]|$)/;
 const RESERVED = new Set(["include", "sort", "page", "perPage", "confirm"]);
 const MISSING_PATH_VALUES = new Set<unknown>([undefined, null, ""]);
 
-export function isUuid(value: unknown): boolean {
+export function isUuid(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
@@ -57,12 +57,14 @@ export function buildQuery(
 }
 
 function addParameter(context: QueryContext, name: string, value: unknown): void {
-  const filter = context.descriptor.filters?.[name];
+  const filters = context.descriptor.filters;
+  const filter = filters && Object.hasOwn(filters, name) ? filters[name] : undefined;
   if (filter) {
     addFilter(context, { name, value, descriptor: filter });
     return;
   }
   if (context.descriptor.params?.includes(name)) context.query[name] = String(value);
+  else if (context.descriptor.method === "GET") throw new AryeoIgnoredFilterError(context.operationId, name);
 }
 
 function addFilter(context: QueryContext, filter: BuiltQuery["clientSide"][number]): void {
