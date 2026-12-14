@@ -46,7 +46,7 @@ This is a client library. The things that would matter most:
 
 An Aryeo API token grants full access to a company's orders, listings, customers and media. Treat one as you would a database password.
 
-The probe tooling reads a token from the environment, never from a file it might commit, and redacts it from everything it prints. If you are adding tooling that touches a token, redact at the transport layer rather than at each call site: a real incident in the estate this SDK came from was caused by a generic error handler logging a whole request, headers included.
+Read tokens from the environment and redact them in the HTTP transport before passing errors or diagnostics to callers. Never log full requests or request headers. The Authorization header contains the API key.
 
 Never commit a raw probe response. `evidence/` holds counts and shapes, and CI refuses anything credential shaped.
 """)
@@ -273,27 +273,6 @@ w(".github/CODEOWNERS", """
 /tools/                 @envesko
 /.github/workflows/     @envesko
 /SECURITY.md            @envesko
-""")
-
-
-w("CHANGELOG.md", """
-# Changelog
-
-Notable changes to the published packages. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
-
-The three version axes are described in [docs/versioning.md](docs/versioning.md). In short: a new Aryeo API generation landing is a **minor** release, because the surface you call does not change. Only removing something from the public surface is a major.
-
-## Unreleased
-
-### Added
-
-- The capability manifest: 36 operations across orders, listings, appointments, scheduling, the customer directory, the catalogue, tags, tasks and payroll, with 44 filters recorded as honoured, ignored or rejected.
-- Committed evidence for every measured claim, scrubbed of identifiers and customer data.
-- A manifest validator that refuses a measured claim citing no evidence, a mutating operation with no confirmation contract, and an honoured array filter that does not record its array form.
-- A credential scanner over `evidence/`, with a self-test so the heuristic cannot quietly rot.
-- Public repository files: security policy, code of conduct, issue and pull request templates, dependency updates and ownership.
-
-Nothing is published yet. There is no client to install until the emitters land.
 """)
 
 
