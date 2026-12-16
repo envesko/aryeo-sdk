@@ -11,8 +11,7 @@
   <a href="https://github.com/envesko/aryeo-sdk/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI on main" src="https://img.shields.io/github/actions/workflow/status/envesko/aryeo-sdk/ci.yml?branch=main&amp;label=CI&amp;logo=githubactions&amp;logoColor=white&amp;labelColor=303841"></a>
   <a href="https://github.com/envesko/aryeo-sdk/actions/workflows/release.yml?query=event%3Apush"><img alt="Release workflow" src="https://img.shields.io/github/actions/workflow/status/envesko/aryeo-sdk/release.yml?event=push&amp;label=release&amp;logo=github&amp;logoColor=white&amp;labelColor=303841"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/envesko/aryeo-sdk?label=license&amp;labelColor=303841&amp;color=576679"></a>
-  <!-- Refresh the dated snapshot with node tools/refresh-clone-badge.mjs -->
-  <a href="https://docs.github.com/en/repositories/viewing-activity-and-data-for-your-repository/viewing-traffic-to-a-repository"><img alt="GitHub clones over 14 days" src=".github/readme/clones.svg"></a>
+  <a href="https://docs.github.com/en/repositories/viewing-activity-and-data-for-your-repository/viewing-traffic-to-a-repository"><img alt="GitHub clones over 14 days" src="https://badges.envesko.com/aryeo-sdk/clones.svg"></a>
 </p>
 
 <p align="center">
