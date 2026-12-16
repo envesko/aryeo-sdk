@@ -79,6 +79,22 @@ describe("order and payee identity", () => {
     }
   });
 
+  it("reports redirected writes as uncertain without following or retrying them", async () => {
+    for (const [op, args, status, name] of [
+      ["orderItems.create", line, 307, "AryeoOrderItemWriteOutcomeError"],
+      ["payroll.items.update", update, 308, "AryeoPayrollWriteOutcomeError"],
+      ["orders.deliver", deliver, 302, "AryeoWriteOutcomeError"],
+    ]) {
+      const redirects = [];
+      const { client } = fixture((url, init) => {
+        redirects.push(init.redirect);
+        return Response.redirect(new URL("/moved", url), status);
+      });
+      await assert.rejects(client.core.call(op, args), { name, status, outcomeUnknown: true, retryable: false });
+      assert.deepEqual(redirects, ["manual"]);
+    }
+  });
+
   it("requires reconciliation when returned associations contradict the write", async () => {
     for (const [op, args, response, status] of [
       ["orders.deliver", deliver, { id: order, order: { id: other } }, 200],

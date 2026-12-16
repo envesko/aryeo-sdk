@@ -188,7 +188,7 @@ function unknownOutcome(spec: RequestSpec, status?: number): Error {
 
 function writeFailure(spec: RequestSpec, error: unknown): unknown {
   if (error instanceof AryeoHttpError) {
-    if (error.status !== 408 && error.status < 500) return error;
+    if (error.status >= 400 && error.status < 500 && error.status !== 408) return error;
     return unknownOutcome(spec, error.status);
   }
   if (error instanceof AryeoOrderItemWriteOutcomeError || error instanceof AryeoPayrollWriteOutcomeError ||
