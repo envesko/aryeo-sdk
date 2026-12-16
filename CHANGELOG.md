@@ -6,6 +6,10 @@ Support for a new Aryeo API generation is a minor release when the existing clie
 
 ## Unreleased
 
+### Fixed
+
+- TypeScript now reports redirects after order item writes, payroll item writes and order delivery as uncertain outcomes. Check `outcomeUnknown` and reconcile the write in Aryeo before resubmitting.
+
 ## [0.4.0] - 2026-12-14
 
 ### Changed
