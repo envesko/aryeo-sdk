@@ -6,9 +6,11 @@ Support for a new Aryeo API generation is a minor release when the existing clie
 
 ## Unreleased
 
+## [0.4.1] - 2026-12-16
+
 ### Fixed
 
-- TypeScript now reports redirects after order item writes, payroll item writes and order delivery as uncertain outcomes. Check `outcomeUnknown` and reconcile the write in Aryeo before resubmitting.
+- The TypeScript and PHP clients now report redirects after order item writes, payroll item writes and order delivery as uncertain outcomes. If `outcomeUnknown` is true, check the result in Aryeo before resubmitting. Neither client retries these writes automatically.
 
 ## [0.4.0] - 2026-12-14
 
@@ -56,6 +58,7 @@ Support for a new Aryeo API generation is a minor release when the existing clie
 - Added confirmation checks for writes, a manifest validator, conformance tests and a credential scanner for the scrubbed API evidence.
 - Added a security policy, code of conduct, issue and pull request templates, dependency updates and code ownership rules.
 
+[0.4.1]: https://github.com/envesko/aryeo-sdk/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/envesko/aryeo-sdk/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/envesko/aryeo-sdk/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/envesko/aryeo-sdk/compare/v0.1.0...v0.2.0
