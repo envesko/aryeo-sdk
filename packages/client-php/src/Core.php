@@ -145,7 +145,7 @@ final class Core
     private function verifyOrder(string $operation, array $params): void
     {
         $orderId = 'orders.deliver' === $operation ? $params['orderId'] : $params['order_id'];
-        if (!self::isUuid($orderId)) {
+        if (!Uuid::isValid($orderId)) {
             throw new \InvalidArgumentException('The order ID must be a UUID.');
         }
         $order = $this->readTarget('orders.get', 'orderId', $orderId);
@@ -178,7 +178,7 @@ final class Core
             return;
         }
         $itemId = $params['item_ids'] ?? null;
-        if (!self::isUuid($itemId)) {
+        if (!Uuid::isValid($itemId)) {
             throw new \InvalidArgumentException('item_ids must be one UUID string');
         }
     }
@@ -197,15 +197,9 @@ final class Core
         }
     }
 
-    private static function isUuid(mixed $value): bool
-    {
-        return \is_string($value)
-            && 1 === preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $value);
-    }
-
     private static function confirmTargetUuid(string $operationId, string $target, array $params): void
     {
-        if (!self::isUuid($params[$target] ?? null)) {
+        if (!Uuid::isValid($params[$target] ?? null)) {
             throw new \InvalidArgumentException($target.' must be one UUID string.');
         }
         if ($params['confirm'] !== $params[$target]) {
@@ -254,7 +248,7 @@ final class Core
     private static function validFieldValue(array $rule, mixed $value): bool
     {
         return match ($rule['type']) {
-            'uuid' => self::isUuid($value),
+            'uuid' => Uuid::isValid($value),
             'integer', 'money' => \is_int($value) && $value >= $rule['min'] && $value <= ($rule['max'] ?? PHP_INT_MAX),
             'string' => \is_string($value) && mb_strlen($value, 'UTF-8') <= ($rule['maxLength'] ?? PHP_INT_MAX),
             default => false,
@@ -282,7 +276,7 @@ final class Core
             return;
         }
         foreach (['order_id', 'company_team_member_id'] as $field) {
-            if (!self::isUuid($params[$field] ?? null)) {
+            if (!Uuid::isValid($params[$field] ?? null)) {
                 throw new \InvalidArgumentException($field.' must be one UUID string.');
             }
         }
@@ -510,7 +504,7 @@ final class Core
 
     private static function createdPayrollItemMatches(array $sent, mixed $data): bool
     {
-        if (!self::isUuid($data['id'] ?? null)) {
+        if (!Uuid::isValid($data['id'] ?? null)) {
             return false;
         }
         if (array_key_exists('amount', $data) && $sent['amount'] !== $data['amount']) {
@@ -549,7 +543,7 @@ final class Core
         $decoded = json_decode($body, true);
         $id = $decoded['data']['id'] ?? null;
         $validId = match ($method) {
-            'POST' => self::isUuid($id),
+            'POST' => Uuid::isValid($id),
             'PUT' => $targetId === $id,
             default => false,
         };
