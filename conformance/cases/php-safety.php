@@ -154,6 +154,24 @@ $repeat = makeClient([], $sent, ['status' => 200, 'body' => '{"data":[{"id":"1",
 $repeated = $repeat->orders()->list(listingId: 'wanted');
 check('repeated page is incomplete and counted once', $repeated->isTruncated() && 1 === count($repeated->data));
 check('missing listing identity leaves absence uncertain', makeClient([['id' => $order]])->orders()->list(listingId: 'wanted')->isTruncated());
+
+$uuid = 'ABCDEF01-2345-4678-9ABC-DEF012345678';
+$mixed = new Client(new Core('fixture', ['sender' => static function ($method, $url) use ($uuid, $item) {
+    parse_str(parse_url($url, PHP_URL_QUERY), $query);
+    $page = (int) $query['page'];
+    $row = ['id' => 1 === $page ? $uuid : strtolower($uuid), 'listing_id' => $item];
+    $meta = ['current_page' => $page, 'last_page' => 2, 'total' => 2];
+    return ['status' => 200, 'body' => json_encode(['data' => [$row], 'meta' => $meta], JSON_THROW_ON_ERROR)];
+}]));
+$result = $mixed->orders()->list(listingId: $item);
+check('a repeated UUID with changed case keeps the first spelling and marks coverage incomplete',
+    [['id' => $uuid, 'listing_id' => $item]] === $result->data && $result->isTruncated()
+    && 2 === $result->meta['recordsScanned'] && 1 === $result->meta['recordsMatched']);
+
+$opaque = [['id' => 'AB12', 'status' => 'SCHEDULED'], ['id' => 'ab12', 'status' => 'SCHEDULED']];
+$result = makeClient($opaque)->appointments()->list(status: 'scheduled');
+check('status filtering preserves distinct opaque row IDs', $opaque === $result->data && !$result->isTruncated());
+
 $moving = new Core('fixture', ['sender' => static function ($method, $url) {
     parse_str(parse_url($url, PHP_URL_QUERY), $query);
     $meta = ['last_page' => 2, 'total' => 1 + (int) $query['page']];

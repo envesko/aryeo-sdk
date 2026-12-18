@@ -1,3 +1,4 @@
+import { isUuid } from "./query.js";
 import { ScanCoverage, type ScanPage } from "./scan-coverage.js";
 
 /** Track gaps as well as page limits so callers can distinguish absence from an incomplete scan. */
@@ -48,11 +49,13 @@ export class FilteredScan {
       this.#uncertain = true;
       return false;
     }
-    if (this.#seen.has(id)) {
+    // Compare UUIDs by value, retaining the provider's spelling on the row.
+    const key = isUuid(id) ? id.toLowerCase() : id;
+    if (this.#seen.has(key)) {
       this.#uncertain = true;
       return true;
     }
-    this.#seen.add(id);
+    this.#seen.add(key);
     return false;
   }
 }

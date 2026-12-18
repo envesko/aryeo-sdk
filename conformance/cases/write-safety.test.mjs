@@ -95,6 +95,20 @@ describe("order and payee identity", () => {
     }
   });
 
+  it("distinguishes an omitted appointment from an explicit unlink on the wire", async () => {
+    const bodies = [];
+    const { client } = fixture((url, init) => {
+      bodies.push(JSON.parse(init.body));
+      return ok({ id: item, title: "Print", appointment: { id: other } });
+    });
+    const edit = { orderItemId: item, confirm: item, title: "Print" };
+    await client.orderItems.update({ ...edit, appointment_id: undefined });
+    await assert.rejects(client.orderItems.update({ ...edit, appointment_id: null }), {
+      name: "AryeoOrderItemWriteOutcomeError", outcomeUnknown: true, retryable: false,
+    });
+    assert.deepEqual(bodies, [{ title: "Print" }, { title: "Print", appointment_id: null }]);
+  });
+
   it("requires reconciliation when returned associations contradict the write", async () => {
     for (const [op, args, response, status] of [
       ["orders.deliver", deliver, { id: order, order: { id: other } }, 200],
@@ -140,6 +154,28 @@ describe("dynamic filters and errors", () => {
       assert.equal(result.meta.truncated, true);
       assert.match(result.meta.note, /INCOMPLETE/);
     }
+  });
+
+  it("counts one UUID across pages even when the spelling changes", async () => {
+    const id = "ABCDEF01-2345-4678-9ABC-DEF012345678";
+    const { client } = fixture(url => {
+      const page = Number(url.searchParams.get("page"));
+      const row = { id: page === 1 ? id : id.toLowerCase(), listing_id: item };
+      return Response.json({ data: [row], meta: { current_page: page, last_page: 2, total: 2 } });
+    });
+    const result = await client.orders.list({ listingId: item });
+    assert.deepEqual(result.data, [{ id, listing_id: item }]);
+    assert.equal(result.meta.recordsScanned, 2);
+    assert.equal(result.meta.recordsMatched, 1);
+    assert.equal(result.meta.truncated, true);
+  });
+
+  it("keeps distinct opaque row IDs when filtering status", async () => {
+    const rows = ["AB12", "ab12"].map(id => ({ id, status: "SCHEDULED" }));
+    const { client } = fixture(() => Response.json({ data: rows, meta: { last_page: 1 } }));
+    const result = await client.appointments.list({ status: "scheduled" });
+    assert.deepEqual(result.data, rows);
+    assert.equal(result.meta.truncated, false);
   });
 
   it("does not double count a repeated page or infer absence from incomplete links", async () => {

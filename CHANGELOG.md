@@ -6,6 +6,10 @@ Support for a new Aryeo API generation is a minor release when the existing clie
 
 ## Unreleased
 
+### Fixed
+
+- TypeScript and PHP scans now count a repeated UUID once even when the provider changes its letter case. Both clients keep the first row and mark the scan incomplete.
+
 ## [0.4.1] - 2026-12-16
 
 ### Fixed

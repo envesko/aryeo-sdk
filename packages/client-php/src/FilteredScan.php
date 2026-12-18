@@ -63,11 +63,13 @@ final class FilteredScan
             $this->uncertain = true;
             return false;
         }
-        if (isset($this->seen[$id])) {
+        // Compare UUIDs by value, retaining the provider's spelling on the row.
+        $key = Uuid::isValid($id) ? strtolower($id) : $id;
+        if (isset($this->seen[$key])) {
             $this->uncertain = true;
             return true;
         }
-        $this->seen[$id] = true;
+        $this->seen[$key] = true;
         return false;
     }
 
