@@ -6,9 +6,12 @@ Support for a new Aryeo API generation is a minor release when the existing clie
 
 ## Unreleased
 
+## [0.4.2] - 2026-12-24
+
 ### Fixed
 
 - TypeScript and PHP scans now count a repeated UUID once even when the provider changes its letter case. Both clients keep the first row and mark the scan incomplete.
+- If you self-host the MCP Worker, rebuild and redeploy it from the `v0.4.2` source to apply this fix to `orders_list` with `listingId` and `appointments_list` with `status`.
 
 ## [0.4.1] - 2026-12-16
 
@@ -62,6 +65,7 @@ Support for a new Aryeo API generation is a minor release when the existing clie
 - Added confirmation checks for writes, a manifest validator, conformance tests and a credential scanner for the scrubbed API evidence.
 - Added a security policy, code of conduct, issue and pull request templates, dependency updates and code ownership rules.
 
+[0.4.2]: https://github.com/envesko/aryeo-sdk/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/envesko/aryeo-sdk/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/envesko/aryeo-sdk/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/envesko/aryeo-sdk/compare/v0.2.0...v0.3.0
