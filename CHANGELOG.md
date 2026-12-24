@@ -11,6 +11,7 @@ Support for a new Aryeo API generation is a minor release when the existing clie
 ### Fixed
 
 - TypeScript and PHP scans now count a repeated UUID once even when the provider changes its letter case. Both clients keep the first row and mark the scan incomplete.
+- If you self-host the MCP Worker, rebuild and redeploy it from the `v0.4.2` source to apply this fix to `orders_list` with `listingId` and `appointments_list` with `status`.
 
 ## [0.4.1] - 2026-12-16
 
